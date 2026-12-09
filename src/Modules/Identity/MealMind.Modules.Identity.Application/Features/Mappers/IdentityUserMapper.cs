@@ -12,6 +12,9 @@ public static class IdentityUserMapper
             Id = entity.Id,
             Username = entity.Username,
             Email = entity.Email,
-            SubscriptionTier = entity.Subscription.Tier.ToString()
+            SubscriptionTier = entity.Subscription.Tier.ToString(),
+            SubscriptionStatus = entity.Subscription.SubscriptionStatus,
+            CurrentPeriodEnd = entity.Subscription.CurrentPeriodEnd,
+            HasBillingAccount = entity.Subscription.StripeCustomerId != null
         };
 }
