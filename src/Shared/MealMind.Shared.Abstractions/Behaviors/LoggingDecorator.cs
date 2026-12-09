@@ -46,6 +46,15 @@ public class LoggingDecorator
             {
                 result = Result<TResponse>.BadRequest(ex.Message);
             }
+            catch (System.Exception ex)
+            {
+                result = Result<TResponse>.InternalServerError("An unexpected error occurred while processing the command.");
+                _logger.LogError(ex,
+                    "{Timestamp} | {RequestName} Error handling | {ElapsedMilliseconds}ms",
+                    DateTime.UtcNow,
+                    requestName,
+                    stopwatch.ElapsedMilliseconds);
+            }
 
             if (result.IsSuccess)
             {
@@ -106,6 +115,15 @@ public class LoggingDecorator
             {
                 result = Result<TResponse>.BadRequest(ex.Message);
             }
+            catch (System.Exception ex)
+            {
+                result = Result<TResponse>.InternalServerError("An unexpected error occurred while processing the command.");
+                _logger.LogError(ex,
+                    "{Timestamp} | {RequestName} Error handling | {ElapsedMilliseconds}ms",
+                    DateTime.UtcNow,
+                    requestName,
+                    stopwatch.ElapsedMilliseconds);
+            }
 
             if (result.IsSuccess)
             {
@@ -165,6 +183,15 @@ public class LoggingDecorator
             catch (DomainException ex)
             {
                 result = Result.BadRequest(ex.Message);
+            }
+            catch (System.Exception ex)
+            {
+                result = Result.InternalServerError("An unexpected error occurred while processing the command.");
+                _logger.LogError(ex,
+                    "{Timestamp} | {RequestName} Error handling | {ElapsedMilliseconds}ms",
+                    DateTime.UtcNow,
+                    requestName,
+                    stopwatch.ElapsedMilliseconds);
             }
 
             if (result.IsSuccess)

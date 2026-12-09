@@ -36,7 +36,8 @@ public abstract class Entity<TId> : IEquatable<Entity<TId>>, IEntity, ISoftDelet
         => IsDeleted = true;
 
     public static bool operator ==(Entity<TId>? left, Entity<TId>? right)
-        => left is not null && right is not null && left.Equals(right);
+        // ReferenceEquals first: null == null must be true, otherwise every "entity == null" check is dead.
+        => ReferenceEquals(left, right) || (left is not null && right is not null && left.Equals(right));
 
     public static bool operator !=(Entity<TId> left, Entity<TId> right)
         => !(left == right);
