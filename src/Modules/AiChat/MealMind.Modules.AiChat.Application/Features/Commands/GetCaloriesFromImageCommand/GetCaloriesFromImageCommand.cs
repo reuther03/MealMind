@@ -25,7 +25,8 @@ public record GetCaloriesFromImageCommand(
         private readonly IUnitOfWork _unitOfWork;
 
 
-        public Handler(IAiChatUserRepository userRepository, IImageAnalyzeRepository imageAnalyzeRepository, IAiChatService aiChatService,
+        public Handler(IAiChatUserRepository userRepository, IImageAnalyzeRepository imageAnalyzeRepository,
+            IAiChatService aiChatService,
             IUserService userService, IUnitOfWork unitOfWork)
         {
             _userRepository = userRepository;
@@ -35,11 +36,35 @@ public record GetCaloriesFromImageCommand(
             _unitOfWork = unitOfWork;
         }
 
-        public async Task<Result<AnalyzedImageStructuredResponse>> Handle(GetCaloriesFromImageCommand command, CancellationToken cancellationToken)
+        public async Task<Result<AnalyzedImageStructuredResponse>> Handle(GetCaloriesFromImageCommand command,
+            CancellationToken cancellationToken)
         {
             var user = await _userRepository.GetByUserIdAsync(_userService.UserId!, cancellationToken);
             if (user is null)
                 return Result<AnalyzedImageStructuredResponse>.NotFound("AI Chat user not found.");
+
+            ImageAnalyzeSession? existingSession = null;
+            Guid sessionId;
+            Guid? correctionId = null;
+
+            if (command.SessionId != null)
+            {
+                existingSession =
+                    await _imageAnalyzeRepository.GetByIdAsync(command.SessionId.Value, user.Id, cancellationToken);
+                if (existingSession is null)
+                    return Result<AnalyzedImageStructuredResponse>.NotFound("Image analyze session not found.");
+
+                if (existingSession.Corrections.Count >= user.ImageAnalysisCorrectionPromptLimit)
+                    return Result<AnalyzedImageStructuredResponse>.BadRequest("You have reached the maximum number of corrections for this session.");
+            }
+            else
+            {
+                var userDailyImageAnalyzeCount = await _imageAnalyzeRepository
+                    .GetUserDailyImageAnalyzeCountAsync(user.Id, cancellationToken);
+
+                if (user.DailyImageAnalysisLimit <= userDailyImageAnalyzeCount)
+                    return Result<AnalyzedImageStructuredResponse>.BadRequest("You have reached your daily image analysis limit.");
+            }
 
             var response = await _aiChatService.AnalyzeImageWithPromptAsync(
                 command.Prompt,
@@ -47,8 +72,6 @@ public record GetCaloriesFromImageCommand(
                 cancellationToken
             );
 
-            // SessionId is the FK of the Corrections relation: null for the first analysis (the session points to it),
-            // set by EF for corrections added via AddCorrection. Guid.Empty violated the FK and nothing was saved.
             var foodImageAnalyze = ImageAnalyze.Create(
                 null, response.FoodName, command.Prompt, null, response.ImageBytes,
                 response.TotalMinEstimatedCalories, response.TotalMaxEstimatedCalories,
@@ -58,16 +81,8 @@ public record GetCaloriesFromImageCommand(
                 response.TotalConfidenceScore, response.TotalQuantityInGrams
             );
 
-            // The client needs these ids to send a correction or to save the result to the daily log.
-            Guid sessionId;
-            Guid? correctionId = null;
-
-            if (command.SessionId != null)
+            if (existingSession is not null)
             {
-                var existingSession = await _imageAnalyzeRepository.GetByIdAsync(command.SessionId.Value, user.Id, cancellationToken);
-                if (existingSession is null)
-                    return Result<AnalyzedImageStructuredResponse>.NotFound("Image analyze session not found.");
-
                 existingSession.AddCorrection(foodImageAnalyze);
                 sessionId = existingSession.Id.Value;
                 correctionId = foodImageAnalyze.Id;
@@ -79,10 +94,10 @@ public record GetCaloriesFromImageCommand(
                 sessionId = session.Id.Value;
             }
 
-            // Without this check the client would get ids of rows that were never stored, and the save would fail with 404.
             var commit = await _unitOfWork.CommitAsync(cancellationToken);
             if (!commit.IsSuccess)
-                return Result<AnalyzedImageStructuredResponse>.InternalServerError("Failed to store the analysis. Please try again.");
+                return Result<AnalyzedImageStructuredResponse>.InternalServerError(
+                    "Failed to store the analysis. Please try again.");
 
             return Result.Ok(response with { SessionId = sessionId, CorrectionId = correctionId });
         }
