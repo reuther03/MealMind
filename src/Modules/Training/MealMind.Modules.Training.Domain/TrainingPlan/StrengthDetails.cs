@@ -1,4 +1,5 @@
-﻿using MealMind.Shared.Abstractions.Kernel.Primitives;
+﻿using System.Text.Json.Serialization;
+using MealMind.Shared.Abstractions.Kernel.Primitives;
 
 namespace MealMind.Modules.Training.Domain.TrainingPlan;
 
@@ -12,7 +13,8 @@ public record StrengthDetails : ValueObject
     {
     }
 
-    public StrengthDetails(IEnumerable<ExerciseSet> sets)
+    [JsonConstructor]
+    public StrengthDetails(IReadOnlyList<ExerciseSet> sets)
         => _sets = [..sets];
 
     protected override IEnumerable<object> GetAtomicValues()

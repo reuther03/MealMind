@@ -16,14 +16,16 @@ public class SessionExercise : Entity<Guid>
     {
     }
 
-    private SessionExercise(Guid exerciseId, int orderIndex, StrengthDetails? strengthDetails, CardioDetails? cardioDetails, string? notes) :
+    private SessionExercise(Guid exerciseId, int orderIndex, StrengthDetails? strengthDetails,
+        CardioDetails? cardioDetails, string? notes) :
         base(Guid.NewGuid())
     {
         if (strengthDetails == null && cardioDetails == null)
             throw new ArgumentException("Either strength details or cardio details must be provided.");
 
         if (strengthDetails != null && cardioDetails != null)
-            throw new ArgumentException("Cannot provide both strength and cardio details — an exercise is either strength or cardio.");
+            throw new ArgumentException(
+                "Cannot provide both strength and cardio details — an exercise is either strength or cardio.");
 
         ExerciseId = exerciseId;
         OrderIndex = orderIndex;
@@ -42,8 +44,9 @@ public class SessionExercise : Entity<Guid>
 
     public SessionExercise CloneForNewSession()
     {
+        // Sets are copied (with { }), not shared: EF owned instances can't belong to two owners.
         var strength = StrengthDetails is not null
-            ? new StrengthDetails(StrengthDetails.Sets)
+            ? new StrengthDetails(StrengthDetails.Sets.Select(s => s with { }).ToList())
             : null;
         var cardio = CardioDetails is not null
             ? CardioDetails with { }
@@ -53,7 +56,7 @@ public class SessionExercise : Entity<Guid>
     }
 
 
-    public void UpdateStrengthDetails(StrengthDetails strengthDetails)
+    internal void UpdateStrengthDetails(StrengthDetails strengthDetails)
     {
         if (strengthDetails == null)
             throw new DomainException("Strength details cannot be null.");
@@ -67,7 +70,7 @@ public class SessionExercise : Entity<Guid>
         StrengthDetails = strengthDetails;
     }
 
-    public void UpdateCardioDetails(CardioDetails cardioDetails)
+    internal void UpdateCardioDetails(CardioDetails cardioDetails)
     {
         if (StrengthDetails is not null)
             throw new DomainException("Cannot set cardio details on a strength exercise.");

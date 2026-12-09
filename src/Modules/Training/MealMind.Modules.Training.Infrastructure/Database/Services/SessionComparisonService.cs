@@ -16,63 +16,69 @@ internal class SessionComparisonService : ISessionComparisonService
 
     public async Task<SessionComparisonDto> CompareSessionsAsync(Guid currentSessionId, CancellationToken cancellationToken)
     {
-        var sessionsToComparison = await _dbContext.TrainingPlans
+        var plan = await _dbContext.TrainingPlans
             .Include(x => x.Sessions)
-            .ThenInclude(x => x.Exercises)
-            .Where(x => x.Sessions.Any(s => s.Id == currentSessionId))
-            .Select(x => new
-            {
-                CurrentSession = x.Sessions.FirstOrDefault(s => s.Id == currentSessionId),
-                PreviousSession = x.Sessions
-                    .Where(s => s.IsCompleted && s.Id != currentSessionId)
-                    .OrderByDescending(s => s.EndedAt)
-                    .FirstOrDefault()
-            })
-            .FirstOrDefaultAsync(cancellationToken);
+            .ThenInclude(s => s.Exercises)
+            .ThenInclude(e => e.Exercise)
+            .FirstOrDefaultAsync(x => x.Sessions.Any(s => s.Id == currentSessionId), cancellationToken);
 
-        if (sessionsToComparison?.CurrentSession is null)
+        if (plan is null)
+            throw new DomainException("Training plan not found for the current session.");
+
+        var currentSession = plan.Sessions.FirstOrDefault(s => s.Id == currentSessionId);
+        if (currentSession is null)
             throw new DomainException("Current session not found.");
 
+        var previousSession = plan.Sessions
+            .Where(s => s.IsCompleted && s.Id != currentSessionId && s.Name == currentSession.Name)
+            .OrderByDescending(s => s.EndedAt)
+            .FirstOrDefault();
 
         var sessionsToComparisonDto = new SessionComparisonDto
         {
-            SessionId = sessionsToComparison.CurrentSession.Id,
-            PreviousSessionId = sessionsToComparison.PreviousSession?.Id,
-            EndedAt = sessionsToComparison.CurrentSession.EndedAt!.Value,
-            PreviousEndedAt = sessionsToComparison.PreviousSession?.EndedAt,
+            SessionId = currentSession.Id,
+            PreviousSessionId = previousSession?.Id,
+            EndedAt = currentSession.EndedAt!.Value,
+            PreviousEndedAt = previousSession?.EndedAt,
             Current = new SessionStatsDto
             {
-                ExercisesCount = sessionsToComparison.CurrentSession.Exercises.Count,
-                TotalSets = sessionsToComparison.CurrentSession.Exercises.Sum(x => x.StrengthDetails?.Sets.Count ?? 0),
-                TotalVolume = sessionsToComparison.CurrentSession.Exercises.Sum(x => x.StrengthDetails?.Sets.Sum(s => s.Weight * s.Repetitions) ?? 0),
-                CardioDurationInMinutes = sessionsToComparison.CurrentSession.Exercises.Sum(x => x.CardioDetails?.DurationInMinutes ?? 0),
-                CardioCaloriesBurned = sessionsToComparison.CurrentSession.Exercises.Sum(x => x.CardioDetails?.CaloriesBurned ?? 0)
+                ExercisesCount = currentSession.Exercises.Count,
+                TotalSets = currentSession.Exercises.Sum(x => x.StrengthDetails?.Sets.Count ?? 0),
+                TotalVolume = currentSession.Exercises.Sum(x => x.StrengthDetails?.Sets.Sum(s => s.Weight * s.Repetitions) ?? 0),
+                CardioDurationInMinutes = currentSession.Exercises.Sum(x => x.CardioDetails?.DurationInMinutes ?? 0),
+                CardioCaloriesBurned = currentSession.Exercises.Sum(x => x.CardioDetails?.CaloriesBurned ?? 0)
             },
-            Previous = sessionsToComparison.PreviousSession is not null
+            Previous = previousSession is not null
                 ? new SessionStatsDto
                 {
-                    ExercisesCount = sessionsToComparison.PreviousSession.Exercises.Count,
-                    TotalSets = sessionsToComparison.PreviousSession.Exercises.Sum(x => x.StrengthDetails?.Sets.Count ?? 0),
-                    TotalVolume = sessionsToComparison.PreviousSession.Exercises.Sum(x => x.StrengthDetails?.Sets.Sum(s => s.Weight * s.Repetitions) ?? 0),
-                    CardioDurationInMinutes = sessionsToComparison.PreviousSession.Exercises.Sum(x => x.CardioDetails?.DurationInMinutes ?? 0),
-                    CardioCaloriesBurned = sessionsToComparison.PreviousSession.Exercises.Sum(x => x.CardioDetails?.CaloriesBurned ?? 0)
+                    ExercisesCount = previousSession.Exercises.Count,
+                    TotalSets = previousSession.Exercises.Sum(x => x.StrengthDetails?.Sets.Count ?? 0),
+                    TotalVolume = previousSession.Exercises.Sum(x => x.StrengthDetails?.Sets.Sum(s => s.Weight * s.Repetitions) ?? 0),
+                    CardioDurationInMinutes = previousSession.Exercises.Sum(x => x.CardioDetails?.DurationInMinutes ?? 0),
+                    CardioCaloriesBurned = previousSession.Exercises.Sum(x => x.CardioDetails?.CaloriesBurned ?? 0)
                 }
                 : null,
-            Exercises = sessionsToComparison.CurrentSession.Exercises.Select(currentExercise =>
+            Exercises = currentSession.Exercises.Select(currentExercise =>
             {
-                var previousExercise = sessionsToComparison.PreviousSession?.Exercises.FirstOrDefault(e => e.Exercise.Id == currentExercise.Exercise.Id);
+                var previousExercise = previousSession?.Exercises.FirstOrDefault(e => e.ExerciseId == currentExercise.ExerciseId);
                 return new ExerciseComparisonDto
                 {
                     ExerciseName = currentExercise.Exercise.Name,
                     ExerciseType = currentExercise.Exercise.Type.ToString(),
-                    CurrentBestWeight = currentExercise.StrengthDetails?.Sets.Max(s => s.Weight),
-                    CurrentBestReps = currentExercise.StrengthDetails?.Sets.Max(s => s.Repetitions),
-                    PreviousBestWeight = previousExercise?.StrengthDetails?.Sets.Max(s => s.Weight),
-                    PreviousBestReps = previousExercise?.StrengthDetails?.Sets.Max(s => s.Repetitions),
-                    WeightDelta = previousExercise is not null && currentExercise.StrengthDetails is not null
+                    CurrentBestWeight = currentExercise.StrengthDetails?.Sets.Count > 0 ? currentExercise.StrengthDetails.Sets.Max(s => s.Weight) : null,
+                    CurrentBestReps = currentExercise.StrengthDetails?.Sets.Count > 0 ? currentExercise.StrengthDetails.Sets.Max(s => s.Repetitions) : null,
+                    PreviousBestWeight = previousExercise?.StrengthDetails?.Sets.Count > 0 ? previousExercise.StrengthDetails!.Sets.Max(s => s.Weight) : null,
+                    PreviousBestReps = previousExercise?.StrengthDetails?.Sets.Count > 0 ? previousExercise.StrengthDetails!.Sets.Max(s => s.Repetitions) : null,
+                    WeightDelta = previousExercise is not null &&
+                                  currentExercise.StrengthDetails is not null &&
+                                  previousExercise.StrengthDetails!.Sets.Count > 0 &&
+                                  currentExercise.StrengthDetails.Sets.Count > 0
                         ? currentExercise.StrengthDetails.Sets.Max(s => s.Weight) - previousExercise.StrengthDetails!.Sets.Max(s => s.Weight)
                         : null,
-                    RepsDelta = previousExercise is not null && currentExercise.StrengthDetails is not null
+                    RepsDelta = previousExercise is not null &&
+                                currentExercise.StrengthDetails is not null &&
+                                previousExercise.StrengthDetails!.Sets.Count > 0 &&
+                                currentExercise.StrengthDetails.Sets.Count > 0
                         ? currentExercise.StrengthDetails.Sets.Max(s => s.Repetitions) - previousExercise.StrengthDetails!.Sets.Max(s => s.Repetitions)
                         : null,
                     CurrentVolume = currentExercise.StrengthDetails?.Sets.Sum(s => s.Weight * s.Repetitions),
