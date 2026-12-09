@@ -42,18 +42,27 @@ public class UserProfile : AggregateRoot<UserId>
     public void AddNutritionTarget(NutritionTarget nutritionTarget)
     {
         if (_nutritionTargets.Any(x => x.ActiveDays.Any(z => nutritionTarget.ActiveDays.Select(c => c.DayOfWeek).Contains(z.DayOfWeek))))
-            throw new InvalidOperationException("A nutrition target with overlapping active days already exists.");
+            throw new DomainException("A nutrition target with overlapping active days already exists.");
 
         _nutritionTargets.Add(nutritionTarget);
     }
 
-    public void NutritionTargetUpdate(Guid TargetId, decimal calories, decimal proteinGrams, decimal carbohydrateGrams, decimal fatGrams, decimal waterIntake)
+    public void UpdateNutritionTargetDays(Guid nutritionTargetId, List<DayOfWeek> newDays)
     {
-        var nutritionTarget = _nutritionTargets.FirstOrDefault(x => x.Id == TargetId);
-        if (nutritionTarget is null)
-            throw new InvalidOperationException("Nutrition target not found.");
+        var nutritionTarget = _nutritionTargets.FirstOrDefault(x => x.Id == nutritionTargetId)
+                              ?? throw new DomainException("Nutrition target not found.");
 
-        nutritionTarget.UpdateForGrams(calories, proteinGrams, carbohydrateGrams, fatGrams, waterIntake);
+        var takenDays = _nutritionTargets
+            .Where(x => x.Id != nutritionTargetId)
+            .SelectMany(x => x.ActiveDays)
+            .Select(x => x.DayOfWeek)
+            .Intersect(newDays)
+            .ToList();
+
+        if (takenDays.Count > 0)
+            throw new DomainException($"Already used by another nutrition target: {string.Join(", ", takenDays)}.");
+
+        nutritionTarget.UpdateActiveDays(newDays);
     }
 
     public void AddFavoriteFood(FoodId foodId)
@@ -70,7 +79,6 @@ public class UserProfile : AggregateRoot<UserId>
             throw new DomainException("Food is not in favorites.");
     }
 
-    /// <summary>Calories of the nutrition target active on the given day, or null when no target covers it.</summary>
     public decimal? GetCaloriesGoalFor(DayOfWeek dayOfWeek)
         => _nutritionTargets
             .FirstOrDefault(t => t.ActiveDays.Any(d => d.DayOfWeek == dayOfWeek))

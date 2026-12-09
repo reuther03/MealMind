@@ -111,7 +111,7 @@ public class NutritionTarget : Entity<Guid>
     public void AddActiveDay(List<DayOfWeek> dayOfWeek)
     {
         if (_activeDays.Any(ad => dayOfWeek.Contains(ad.DayOfWeek)))
-            throw new InvalidOperationException($"Active day for {dayOfWeek} already exists.");
+            throw new DomainException("Some of these days are already active for this nutrition target.");
 
         //todo: validate if all days are covered i think here
 
@@ -174,8 +174,14 @@ public class NutritionTarget : Entity<Guid>
 
     public void UpdateActiveDays(List<DayOfWeek> dayOfWeek)
     {
+        if (dayOfWeek.Count == 0)
+            throw new DomainException("A nutrition target must have at least one active day.");
+
+        if (dayOfWeek.Any(d => !Enum.IsDefined(d)))
+            throw new DomainException("Invalid day of week.");
+
         _activeDays.Clear();
-        foreach (var activeDay in dayOfWeek)
+        foreach (var activeDay in dayOfWeek.Distinct())
         {
             _activeDays.Add(NutritionTargetActiveDays.Create(Id, activeDay));
         }

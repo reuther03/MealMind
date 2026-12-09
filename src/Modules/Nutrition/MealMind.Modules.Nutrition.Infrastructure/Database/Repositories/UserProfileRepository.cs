@@ -23,13 +23,4 @@ internal class UserProfileRepository : Repository<UserProfile, NutritionDbContex
             .Include(x => x.NutritionTargets)
             .ThenInclude(x => x.ActiveDays)
             .FirstOrDefaultAsync(x => x.Id == userId, cancellationToken);
-
-    public async Task<NutritionTarget?> GetNutritionTargetByIdAsync(Guid nutritionTargetId, UserId userId,
-        CancellationToken cancellationToken = default)
-        => await _dbContext.UserProfiles
-            .Where(x => x.Id == userId)
-            .SelectMany(x => x.NutritionTargets)
-            // ActiveDays must be loaded: UpdateActiveDays clears and re-adds them (unique index per target + day).
-            .Include(x => x.ActiveDays)
-            .FirstOrDefaultAsync(x => x.Id == nutritionTargetId, cancellationToken);
 }
