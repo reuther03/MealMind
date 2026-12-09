@@ -1,0 +1,146 @@
+@* Home tile: latest weight, this week's average (Mon-Sun) vs last week, 14-day sparkline and a quick entry for today. *@
+@using MealMind.Shared.Contracts.Dto.Nutrition
+@inject IApiClient ApiClient
+
+<section class="weight-tile" aria-labelledby="weight-tile-title">
+    <div class="weight-tile-header">
+        <h2 id="weight-tile-title" class="weight-tile-title"><Icon Name="weight" Size="18"/> Weight</h2>
+        <a href="/progress" class="weight-tile-link">Progress <Icon Name="chevron-right" Size="14"/></a>
+    </div>
+
+    @if (_isLoading)
+    {
+        <LoadingState/>
+    }
+    else if (_loadError is not null)
+    {
+        <ErrorAlert Message="@_loadError" OnRetry="LoadAsync"/>
+    }
+    else
+    {
+        <div class="weight-tile-body">
+            <div class="weight-tile-figures">
+                @if (_latest is not null)
+                {
+                    <strong class="weight-latest">@_latest.Weight.ToString("0.0") <span>kg</span></strong>
+                    <span class="text-muted text-xs">@(_latest.Date == WeightStats.Today ? "today" : _latest.Date.ToString("MMM d"))</span>
+                }
+                else
+                {
+                    <strong class="weight-latest">– <span>kg</span></strong>
+                    <span class="text-muted text-xs">no weigh-ins yet</span>
+                }
+
+                @if (_thisWeek is not null)
+                {
+                    <span class="weight-avg">
+                        Week avg <strong>@_thisWeek.Average.ToString("0.0") kg</strong>
+                        @if (_thisWeek.Delta is not null)
+                        {
+                            <span class="badge badge-muted">@WeightStats.FormatDelta(_thisWeek.Delta) vs last week</span>
+                        }
+                    </span>
+                }
+            </div>
+
+            @if (_sparkline.Count > 1)
+            {
+                <div class="weight-sparkline">
+                    <LineChart Points="_sparkline" From="WeightStats.Today.AddDays(-13)" To="WeightStats.Today"
+                               Compact="true" Height="56" AriaLabel="Weight, last 14 days"/>
+                </div>
+            }
+        </div>
+
+        <div class="weight-entry">
+            <label class="sr-only" for="weight-today">Today's weight in kg</label>
+            <input id="weight-today" type="number" class="input" min="10" max="400" step="0.1" inputmode="decimal"
+                   placeholder="@(_latest?.Weight.ToString("0.0") ?? "Weight")" @bind="_entry"/>
+            <span class="text-muted text-sm">kg</span>
+            <button type="button" class="btn btn-primary btn-sm" disabled="@_isSaving" @onclick="SaveAsync">
+                @(_isSaving ? "Saving..." : TodayWeight is null ? "Log today" : "Update today")
+            </button>
+        </div>
+        <ErrorAlert Message="@_saveError" OnDismiss="() => _saveError = null"/>
+    }
+</section>
+
+@code {
+
+    private List<WeightEntryDto> _weights = [];
+    private List<ChartPoint> _sparkline = [];
+    private WeightEntryDto? _latest;
+    private WeekAverage? _thisWeek;
+
+    private decimal? _entry;
+    private bool _isLoading = true;
+    private bool _isSaving;
+    private string? _loadError;
+    private string? _saveError;
+
+    private WeightEntryDto? TodayWeight => _weights.FirstOrDefault(w => w.Date == WeightStats.Today);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        _loadError = null;
+
+        // Three weeks: this week + last week for the average delta, two of them for the sparkline.
+        var today = WeightStats.Today;
+        var response = await ApiClient.GetAsync<List<WeightEntryDto>>(WeightStats.WeightsUrl(WeightStats.WeekStart(today).AddDays(-14), today));
+
+        if (response is { IsSuccess: true, Value: not null })
+        {
+            _weights = response.Value.OrderBy(w => w.Date).ToList();
+            _latest = _weights.LastOrDefault();
+            _sparkline = WeightStats.ToPoints(_weights.Where(w => w.Date >= today.AddDays(-13)));
+
+            var weeks = WeightStats.WeeklyAverages(_weights);
+            _thisWeek = weeks.FirstOrDefault(w => w.Start == WeightStats.WeekStart(today));
+        }
+        else
+        {
+            _loadError = response.Message ?? "Failed to load weight.";
+        }
+
+        _isLoading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_isSaving)
+            return;
+
+        if (_entry is null or < 10 or > 400)
+        {
+            _saveError = "Enter a weight between 10 and 400 kg.";
+            return;
+        }
+
+        _isSaving = true;
+        _saveError = null;
+
+        var response = await ApiClient.PatchAsync<bool>($"{IApiClient.NutritionModulePrefix}/daily-log/user-weight", new
+        {
+            dailyLogDate = WeightStats.Today,
+            currentWeight = _entry
+        });
+
+        _isSaving = false;
+
+        if (!response.IsSuccess)
+        {
+            _saveError = response.Message ?? "Failed to save the weight.";
+            return;
+        }
+
+        _entry = null;
+        await LoadAsync();
+    }
+
+}

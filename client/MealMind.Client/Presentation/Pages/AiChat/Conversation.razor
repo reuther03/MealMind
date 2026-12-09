@@ -1,33 +1,28 @@
 ﻿@page "/ai-chat/{ConversationId:guid}"
 @using System.Text.Json
-@using MealMind.Client.Infrastructure.Abstractions
 @using MealMind.Shared.Contracts.Dto.AiChat
 @inject IApiClient ApiClient
 @inject IJSRuntime Js
 
+<PageTitle>@(_conversation?.Title ?? "Chat") · MealMind</PageTitle>
+
 <div class="chat-page">
-    <div class="chat-header">
-        <a href="/ai-chat/" class="back-btn">← Back</a>
-        <h2 class="chat-title">@_conversation?.Title</h2>
-    </div>
+    <PageHeader Title="@(_conversation?.Title ?? "Conversation")" BackHref="/ai-chat"/>
 
     @if (_isLoading)
     {
-        <div class="loading-state">
-            <span class="loading"></span>
-            <span class="text-muted">Loading...</span>
-        </div>
+        <LoadingState/>
     }
-    else if (_errorMessage is not null)
+    else if (_errorMessage is not null && _conversation is null)
     {
-        <div class="alert alert-error">@_errorMessage</div>
+        <ErrorAlert Message="@_errorMessage" OnRetry="FetchConversation"/>
     }
     else if (_conversation is not null)
     {
-        <div class="messages-container" id="messages-container">
-            @if (_conversation.ChatMessages.Count == 0)
+        <div class="messages-container">
+            @if (_conversation.ChatMessages.Count == 0 && _pendingPrompt is null)
             {
-                <div class="empty-messages">No messages yet</div>
+                <EmptyState IconName="message-circle" Title="No messages yet"/>
             }
             else
             {
@@ -35,49 +30,73 @@
                 {
                     @if (message.Role == nameof(AiChatRole.Assistant))
                     {
-                        var structured = JsonSerializer.Deserialize<StructuredResponse>(message.Content)!;
+                        var structured = TryParseStructured(message.Content);
                         <div class="message assistant">
                             <div class="message-role">Assistant</div>
-                            @foreach (var p in structured.Paragraphs)
+                            @if (structured is not null)
                             {
-                                <p>@p</p>
+                                @foreach (var p in structured.Paragraphs ?? [])
+                                {
+                                    <p>@p</p>
+                                }
+                                @if (structured.KeyPoints is { Count: > 0 })
+                                {
+                                    <div class="message-keypoints">
+                                        <div class="message-keypoints-label">Key Points</div>
+                                        <ol>
+                                            @foreach (var point in structured.KeyPoints)
+                                            {
+                                                <li>@point</li>
+                                            }
+                                        </ol>
+                                    </div>
+                                }
                             }
-                            @if (structured.KeyPoints.Any())
+                            else
                             {
-                                <div class="message-keypoints">
-                                    <div class="message-keypoints-label">Key Points</div>
-                                    <ol>
-                                        @foreach (var point in structured.KeyPoints)
-                                        {
-                                            <li>@point</li>
-                                        }
-                                    </ol>
-                                </div>
+                                <p>@message.Content</p>
                             }
-                            <div class="message-time">@message.CreatedAt.ToString("h:mm tt")</div>
+                            <div class="message-time">@message.CreatedAt.ToLocalTime().ToString("h:mm tt")</div>
                         </div>
                     }
                     else
                     {
                         <div class="message user">
                             <p>@message.Content</p>
-                            <div class="message-time">@message.CreatedAt.ToString("h:mm tt")</div>
+                            <div class="message-time">@message.CreatedAt.ToLocalTime().ToString("h:mm tt")</div>
                         </div>
                     }
                 }
             }
+
+            @if (_pendingPrompt is not null)
+            {
+                <PendingExchange Prompt="@_pendingPrompt"/>
+            }
         </div>
+
+        <ErrorAlert Message="@_errorMessage" OnDismiss="() => _errorMessage = null"/>
 
         <div class="prompt-area">
             <div class="prompt-box">
                 <input type="text"
                        class="prompt-input"
                        @bind="_prompt"
+                       @bind:event="oninput"
+                       @onkeydown="HandleKeyDown"
                        placeholder="Type a message..."
                        maxlength="1000"
-                       disabled="@_isSubmitting" />
-                <button class="send-btn" @onclick="SubmitPrompt" disabled="@_isSubmitting">
-                    @(_isSubmitting ? "..." : "Send")
+                       disabled="@_isSubmitting"/>
+                <button type="button" class="send-btn" aria-label="Send message" @onclick="SubmitPrompt"
+                        disabled="@(_isSubmitting || string.IsNullOrWhiteSpace(_prompt))">
+                    @if (_isSubmitting)
+                    {
+                        <span class="loading"></span>
+                    }
+                    else
+                    {
+                        <Icon Name="send" Size="18"/>
+                    }
                 </button>
             </div>
         </div>
@@ -89,85 +108,130 @@
     [Parameter]
     public Guid ConversationId { get; set; }
 
+    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
+
     private ConversationDetailsDto? _conversation;
+    private Guid _loadedConversationId;
+    private int _requestId;
     private string _prompt = string.Empty;
     private string? _errorMessage;
     private bool _isLoading = true;
     private bool _isSubmitting;
+    private bool _shouldScrollToBottom;
 
-    protected override async Task OnInitializedAsync()
+    /// <summary>Message being sent - shown in the chat immediately, before the assistant answers.</summary>
+    private string? _pendingPrompt;
+
+    protected override async Task OnParametersSetAsync()
     {
-        await FetchConversation();
+        if (_loadedConversationId != ConversationId)
+        {
+            _loadedConversationId = ConversationId;
+            _conversation = null;
+            _isLoading = true;
+            await FetchConversation();
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        await ScrollToBottom();
+        if (_shouldScrollToBottom)
+        {
+            _shouldScrollToBottom = false;
+            try
+            {
+                await Js.InvokeVoidAsync("mealmind.scrollToBottom");
+            }
+            catch (JSException)
+            {
+            }
+        }
     }
 
     private async Task FetchConversation()
     {
+        var reqId = ++_requestId;
+        var targetId = ConversationId;
+        _errorMessage = null;
+
         try
         {
-            var response = await ApiClient.GetAsync<ConversationDetailsDto>($"{IApiClient.AiChatModulePrefix}/conversation/{ConversationId}");
+            var response = await ApiClient.GetAsync<ConversationDetailsDto>(
+                $"{IApiClient.AiChatModulePrefix}/conversation/{targetId}");
+
+            if (reqId != _requestId)
+                return;
 
             if (response is { IsSuccess: true, Value: not null })
             {
                 _conversation = response.Value;
+                _shouldScrollToBottom = true;
             }
             else
             {
-                _errorMessage = response.Message ?? "Failed to load conversation";
+                _errorMessage = response.Message ?? "Failed to load conversation.";
             }
-        }
-        catch (Exception e)
-        {
-            _errorMessage = $"Error: {e.Message}";
         }
         finally
         {
-            _isLoading = false;
+            if (reqId == _requestId)
+                _isLoading = false;
         }
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !_isSubmitting && !string.IsNullOrWhiteSpace(_prompt))
+            await SubmitPrompt();
     }
 
     private async Task SubmitPrompt()
     {
-        if (string.IsNullOrWhiteSpace(_prompt)) return;
+        if (string.IsNullOrWhiteSpace(_prompt) || _isSubmitting)
+            return;
+
+        var prompt = _prompt.Trim();
 
         _isSubmitting = true;
+        _errorMessage = null;
+        _pendingPrompt = prompt;
+        _prompt = string.Empty;
+        _shouldScrollToBottom = true;
 
         try
         {
-            var response = await ApiClient.PostAsync<ConversationDetailsDto>(
-                $"{IApiClient.AiChatModulePrefix}/{ConversationId}/get-chat-response", new
-                {
-                    Prompt = _prompt
-                });
+            var response = await ApiClient.PostAsync<StructuredResponse>(
+                $"{IApiClient.AiChatModulePrefix}/{ConversationId}/get-chat-response",
+                new { Prompt = prompt });
 
             if (response is { IsSuccess: true, Value: not null })
             {
-                _prompt = string.Empty;
                 await FetchConversation();
             }
             else
             {
-                _errorMessage = response.Message ?? "Failed to send message";
+                // Give the text back so the user doesn't have to retype it.
+                _prompt = prompt;
+                _errorMessage = response.Message ?? "Failed to send message.";
             }
-        }
-        catch (Exception e)
-        {
-            _errorMessage = $"Error: {e.Message}";
         }
         finally
         {
+            _pendingPrompt = null;
             _isSubmitting = false;
         }
     }
 
-    private async Task ScrollToBottom()
+    private static StructuredResponse? TryParseStructured(string content)
     {
-        await Js.InvokeVoidAsync("eval",
-            "document.getElementById('messages-container')?.scrollTo(0, document.getElementById('messages-container')?.scrollHeight)");
+        try
+        {
+            return JsonSerializer.Deserialize<StructuredResponse>(content, WebJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
 }

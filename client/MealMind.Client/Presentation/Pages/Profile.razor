@@ -1,0 +1,241 @@
+@page "/profile"
+@using System.Globalization
+@inject AuthState AuthState
+@inject IApiClient ApiClient
+@inject NavigationManager Navigation
+
+<PageTitle>Profile · MealMind</PageTitle>
+
+<div class="profile-page">
+    <PageHeader Title="Profile" BackHref="/"/>
+
+    @if (_payment == "success")
+    {
+        <div class="alert alert-success" role="status">
+            @if (_waitingForWebhook)
+            {
+                <span class="loading"></span>
+                <span>Payment received. Activating your plan...</span>
+            }
+            else if (IsPaid)
+            {
+                <span>Payment received. Your @User?.SubscriptionTier plan is active.</span>
+            }
+            else
+            {
+                <span>Payment received. Your plan will update in a moment - refresh this page if it doesn't.</span>
+            }
+        </div>
+    }
+    else if (_payment == "cancel")
+    {
+        <div class="alert alert-warning" role="status">Checkout canceled - you were not charged.</div>
+    }
+
+    <ErrorAlert Message="@_errorMessage" OnDismiss="() => _errorMessage = null"/>
+
+    <div class="card account-card">
+        <span class="account-avatar" aria-hidden="true">@UserInitial</span>
+        <div class="account-info">
+            <span class="account-name">@User?.Username</span>
+            <span class="text-muted text-sm account-email">@User?.Email</span>
+        </div>
+    </div>
+
+    <div class="card subscription-card">
+        <div class="subscription-head">
+            <div>
+                <span class="text-muted text-xs">Current plan</span>
+                <h2 class="subscription-tier">@(User?.SubscriptionTier ?? "Free")</h2>
+            </div>
+            @if (StatusLabel is { } status)
+            {
+                <span class="badge @(IsHealthyStatus ? "badge-success" : "badge-muted")">@status</span>
+            }
+        </div>
+
+        @if (IsPaid && User?.CurrentPeriodEnd is { } periodEnd)
+        {
+            <p class="text-sm text-muted subscription-period">
+                Current billing period ends @periodEnd.ToLocalTime().ToString("MMMM d, yyyy", CultureInfo.InvariantCulture).
+            </p>
+        }
+
+        @if (User?.HasBillingAccount == true)
+        {
+            <button type="button" class="btn btn-secondary btn-block" disabled="@_isRedirecting" @onclick="OpenBillingPortalAsync">
+                @if (_isRedirecting && _redirectTarget == "portal")
+                {
+                    <span class="loading"></span>
+                }
+                <Icon Name="credit-card" Size="16"/>
+                <span>Manage billing</span>
+            </button>
+            <span class="form-hint">Cancel the subscription, change the card or download invoices (Stripe).</span>
+        }
+    </div>
+
+    <h2 class="section-title">Plans</h2>
+    <div class="plans">
+        @foreach (var plan in Plans)
+        {
+            var isCurrent = string.Equals(plan.Tier, User?.SubscriptionTier ?? "Free", StringComparison.OrdinalIgnoreCase);
+            <div class="card plan @(isCurrent ? "plan-current" : null)">
+                <div class="plan-head">
+                    <h3>@plan.Tier</h3>
+                    <span class="plan-price">@plan.Price</span>
+                </div>
+                <ul class="plan-features">
+                    @foreach (var feature in plan.Features)
+                    {
+                        <li><Icon Name="check" Size="14"/> <span>@feature</span></li>
+                    }
+                </ul>
+
+                @if (isCurrent)
+                {
+                    <span class="badge badge-accent plan-badge">Current plan</span>
+                }
+                else if (plan.TierValue > 0 && !IsPaid)
+                {
+                    <button type="button" class="btn btn-primary btn-block" disabled="@_isRedirecting"
+                            @onclick="() => StartCheckoutAsync(plan.TierValue)">
+                        @if (_isRedirecting && _redirectTarget == plan.Tier)
+                        {
+                            <span class="loading"></span>
+                        }
+                        <span>Upgrade to @plan.Tier</span>
+                    </button>
+                }
+            </div>
+        }
+    </div>
+
+    @if (IsPaid)
+    {
+        <p class="text-xs text-muted">
+            To switch plans, cancel in billing - after the current period ends you can pick a new plan here.
+        </p>
+    }
+
+    <button type="button" class="btn btn-ghost btn-block sign-out" @onclick="SignOutAsync">
+        <Icon Name="log-out" Size="16"/>
+        <span>Sign out</span>
+    </button>
+</div>
+
+@code {
+
+    /// <summary>Set by Stripe when it redirects back: "success" or "cancel".</summary>
+    [SupplyParameterFromQuery]
+    public string? Payment { get; set; }
+
+    // Mirrors AiChatUser.ChangeTier (limits) and appsettings stripe.standardMonthly / premiumMonthly (prices).
+    private static readonly (string Tier, int TierValue, string Price, string[] Features)[] Plans =
+    [
+        ("Free", 0, "$0", ["2 active AI chats", "10 AI messages a day", "7 days of chat history"]),
+        ("Standard", 1, "$3.99 / month", ["5 active AI chats", "50 AI messages a day", "3 meal photo analyses a day", "30 days of chat history"]),
+        ("Premium", 2, "$9.99 / month", ["20 active AI chats", "Unlimited AI messages", "10 meal photo analyses a day", "90 days of chat history"])
+    ];
+
+    // Read once from ?payment=, then removed from the address so a reload or bookmark doesn't show the banner again.
+    private string? _payment;
+    private bool _isRedirecting;
+    private string? _redirectTarget;
+    private bool _waitingForWebhook;
+    private string? _errorMessage;
+
+    private IdentityDto? User => AuthState.CurrentUser;
+
+    private bool IsPaid => User is { SubscriptionTier: var tier } && !string.Equals(tier, "Free", StringComparison.OrdinalIgnoreCase);
+
+    // Stripe statuses: active, trialing, past_due, unpaid, canceled, incomplete...
+    private bool IsHealthyStatus => User?.SubscriptionStatus is "active" or "trialing";
+
+    private string? StatusLabel => IsPaid && !string.IsNullOrEmpty(User?.SubscriptionStatus)
+        ? CultureInfo.InvariantCulture.TextInfo.ToTitleCase(User.SubscriptionStatus.Replace('_', ' '))
+        : null;
+
+    private string UserInitial =>
+        string.IsNullOrEmpty(User?.Username) ? "?" : StringInfo.GetNextTextElement(User.Username).ToUpperInvariant();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _payment = Payment is "success" or "cancel" ? Payment : null;
+        if (Payment is not null)
+            Navigation.NavigateTo("profile", replace: true);
+
+        await RefreshUserAsync();
+
+        // The plan is changed by the Stripe webhook, which can arrive a few seconds after the redirect.
+        if (_payment == "success" && !IsPaid)
+        {
+            _waitingForWebhook = true;
+            StateHasChanged();
+
+            for (var attempt = 0; attempt < 5 && !IsPaid; attempt++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2));
+                await RefreshUserAsync();
+            }
+
+            _waitingForWebhook = false;
+        }
+    }
+
+    private async Task RefreshUserAsync()
+    {
+        var me = await ApiClient.GetAsync<IdentityDto>($"{IApiClient.IdentityModulePrefix}/identity/me");
+        if (me is { IsSuccess: true, Value: not null })
+            await AuthState.UpdateUserAsync(me.Value);
+    }
+
+    private async Task StartCheckoutAsync(int tier)
+    {
+        if (_isRedirecting)
+            return;
+
+        _isRedirecting = true;
+        _redirectTarget = Plans.First(p => p.TierValue == tier).Tier;
+        _errorMessage = null;
+
+        var response = await ApiClient.PostAsync<string>($"{IApiClient.IdentityModulePrefix}/session-checkout", new { subscriptionTier = tier });
+        await RedirectToStripeAsync(response, "Couldn't start the checkout. Please try again.");
+    }
+
+    private async Task OpenBillingPortalAsync()
+    {
+        if (_isRedirecting)
+            return;
+
+        _isRedirecting = true;
+        _redirectTarget = "portal";
+        _errorMessage = null;
+
+        var response = await ApiClient.PostAsync<string>($"{IApiClient.IdentityModulePrefix}/billing-portal");
+        await RedirectToStripeAsync(response, "Couldn't open billing. Please try again.");
+    }
+
+    private Task RedirectToStripeAsync(MealMind.Shared.Contracts.Result.Result<string> response, string fallbackError)
+    {
+        // Only follow Stripe-hosted https links returned by our API.
+        if (response is { IsSuccess: true, Value: { } url } &&
+            Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
+            (uri.Host.EndsWith(".stripe.com", StringComparison.OrdinalIgnoreCase) || uri.Host == "stripe.com"))
+        {
+            Navigation.NavigateTo(uri.ToString(), forceLoad: true);
+            return Task.CompletedTask;
+        }
+
+        _isRedirecting = false;
+        _redirectTarget = null;
+        _errorMessage = response.IsSuccess ? fallbackError : response.Message ?? fallbackError;
+        return Task.CompletedTask;
+    }
+
+    private async Task SignOutAsync()
+    {
+        await AuthState.LogoutAsync();
+    }
+
+}

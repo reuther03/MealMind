@@ -1,0 +1,32 @@
+@if (!string.IsNullOrEmpty(Message))
+{
+    <div class="error-alert" role="alert">
+        <Icon Name="alert-circle" Size="18" Class="error-alert-icon"/>
+        <span class="error-alert-text">@Message</span>
+        @if (OnRetry.HasDelegate)
+        {
+            <button type="button" class="error-alert-action" @onclick="OnRetry">
+                <Icon Name="refresh" Size="14"/> Retry
+            </button>
+        }
+        @if (OnDismiss.HasDelegate)
+        {
+            <button type="button" class="error-alert-action" aria-label="Dismiss" @onclick="OnDismiss">
+                <Icon Name="x" Size="14"/>
+            </button>
+        }
+    </div>
+}
+
+@code {
+
+    [Parameter]
+    public string? Message { get; set; }
+
+    [Parameter]
+    public EventCallback OnRetry { get; set; }
+
+    [Parameter]
+    public EventCallback OnDismiss { get; set; }
+
+}

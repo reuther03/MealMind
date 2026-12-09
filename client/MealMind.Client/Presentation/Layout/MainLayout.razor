@@ -1,7 +1,113 @@
 @inherits LayoutComponentBase
+@implements IDisposable
+@using System.Globalization
+@inject AuthState AuthState
+@inject IApiClient ApiClient
+@inject NavigationManager Navigation
 
-<div class="app-shell">
-    <main class="page-content">
-        @Body
-    </main>
-</div>
+@* Authenticated shell: top bar + page + bottom navigation. Anonymous users are redirected to /login. *@
+@if (AuthState.IsAuthenticated)
+{
+    <div class="app-shell">
+        <header class="app-topbar">
+            <a href="" class="app-brand">
+                <Logo Size="28"/>
+                <span class="app-brand-name">MealMind</span>
+            </a>
+
+            <div class="app-topbar-actions">
+                <a href="profile" class="app-avatar" title="Profile" aria-label="Profile">@UserInitial</a>
+                <button type="button" class="icon-btn" title="Sign out" aria-label="Sign out" @onclick="HandleLogout">
+                    <Icon Name="log-out" Size="18"/>
+                </button>
+            </div>
+        </header>
+
+        <main class="page-content">
+            @Body
+        </main>
+
+        <nav class="bottom-nav" aria-label="Main navigation">
+            <NavLink href="" Match="NavLinkMatch.All" class="nav-item">
+                <Icon Name="home" Size="22" Class="nav-icon"/>
+                <span>Home</span>
+            </NavLink>
+            <NavLink href="nutrition" Match="NavLinkMatch.Prefix" class="nav-item">
+                <Icon Name="utensils" Size="22" Class="nav-icon"/>
+                <span>Nutrition</span>
+            </NavLink>
+            <NavLink href="training" Match="NavLinkMatch.Prefix" class="nav-item">
+                <Icon Name="dumbbell" Size="22" Class="nav-icon"/>
+                <span>Training</span>
+            </NavLink>
+            <NavLink href="ai-chat" Match="NavLinkMatch.Prefix" class="nav-item">
+                <Icon Name="message-circle" Size="22" Class="nav-icon"/>
+                <span>AI Chat</span>
+            </NavLink>
+        </nav>
+    </div>
+}
+
+@code {
+
+    private string UserInitial =>
+        string.IsNullOrEmpty(AuthState.CurrentUser?.Username)
+            ? "?"
+            : StringInfo.GetNextTextElement(AuthState.CurrentUser.Username).ToUpperInvariant();
+
+    protected override void OnInitialized()
+    {
+        AuthState.OnChange += HandleAuthChanged;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthState.IsAuthenticated || AuthState.IsProfileLoaded)
+            return;
+
+        // Refresh profile (e.g. subscription tier) and validate the stored token against the API on cold load.
+        // A 401 here is handled centrally by ApiClient (logout + redirect).
+        var me = await ApiClient.GetAsync<IdentityDto>($"{IApiClient.IdentityModulePrefix}/identity/me");
+        if (me is { IsSuccess: true, Value: not null })
+            await AuthState.UpdateUserAsync(me.Value);
+    }
+
+    protected override void OnParametersSet()
+    {
+        // Runs on every navigation inside this layout -> acts as the route guard.
+        RedirectIfAnonymous();
+    }
+
+    private void HandleAuthChanged()
+    {
+        _ = InvokeAsync(() =>
+        {
+            RedirectIfAnonymous();
+            StateHasChanged();
+        });
+    }
+
+    private void RedirectIfAnonymous()
+    {
+        if (AuthState.IsAuthenticated)
+            return;
+
+        var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Trim('/');
+        if (!string.Equals(path, "login", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(path, "register", StringComparison.OrdinalIgnoreCase))
+        {
+            Navigation.NavigateTo("login", replace: true);
+        }
+    }
+
+    private async Task HandleLogout()
+    {
+        await AuthState.LogoutAsync();
+    }
+
+    public void Dispose()
+    {
+        AuthState.OnChange -= HandleAuthChanged;
+    }
+
+}

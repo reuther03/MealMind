@@ -7,27 +7,25 @@
 }
 
 .login-header {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     text-align: center;
     margin-bottom: var(--space-8);
+}
+
+::deep .login-logo {
+    margin-bottom: var(--space-4);
 }
 
 .login-header h1 {
     margin-bottom: var(--space-2);
 }
 
-.login-form {
+::deep .login-form {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-}
-
-.error-message {
-    background: rgba(239, 68, 68, 0.1);
-    border: 1px solid var(--error);
-    border-radius: var(--radius-md);
-    padding: var(--space-3) var(--space-4);
-    color: var(--error);
-    font-size: var(--text-sm);
 }
 
 .login-footer {

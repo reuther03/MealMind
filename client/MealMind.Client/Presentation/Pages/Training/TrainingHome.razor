@@ -1,7 +1,217 @@
 ﻿@page "/training"
+@using MealMind.Shared.Contracts.Dto.Training
+@using MealMind.Shared.Contracts.Pagination
+@inject IApiClient ApiClient
+@inject NavigationManager Navigation
 
-<h3>TrainingHome</h3>
+<PageTitle>Training · MealMind</PageTitle>
+
+<div class="training-page">
+    <PageHeader Title="Training" Subtitle="Weekly plans &amp; workouts">
+        <Actions>
+            <button type="button" class="btn btn-primary btn-sm" @onclick="ToggleCreateForm">
+                <Icon Name="@(_showCreateForm ? "x" : "plus")" Size="16"/>
+                <span>@(_showCreateForm ? "Cancel" : "New plan")</span>
+            </button>
+        </Actions>
+    </PageHeader>
+
+    <div class="week-strip" role="group" aria-label="Filter plans by day">
+        @foreach (var day in TrainingUi.WeekOrder)
+        {
+            var hasPlan = _plans.Any(p => p.PlannedOn == day);
+            var isToday = day == TrainingUi.Today;
+            var isSelected = _selectedDay == day;
+            <button type="button"
+                    class="week-day @(isToday ? "today" : null) @(isSelected ? "selected" : null)"
+                    aria-pressed="@(isSelected ? "true" : "false")"
+                    aria-label="@(hasPlan ? $"{day}, has a plan" : day.ToString())"
+                    @onclick="() => ToggleDay(day)">
+                <span class="week-day-name">@TrainingUi.ShortDay(day)</span>
+                <span class="week-day-dot @(hasPlan ? "active" : null)"></span>
+            </button>
+        }
+    </div>
+
+    @if (_showCreateForm)
+    {
+        <div class="card create-plan-card">
+            <div class="form-group">
+                <label class="form-label" for="plan-name">Plan name</label>
+                <input id="plan-name" class="input" maxlength="100" placeholder="e.g. Push day"
+                       @bind="_newPlanName" @bind:event="oninput"/>
+            </div>
+
+            <div class="form-group">
+                <span class="form-label">Training day</span>
+                <div class="toggle-group day-toggle" role="radiogroup" aria-label="Training day">
+                    @foreach (var day in TrainingUi.WeekOrder)
+                    {
+                        <button type="button" role="radio"
+                                class="toggle-btn @(_newPlanDay == day ? "active" : null)"
+                                aria-checked="@(_newPlanDay == day ? "true" : "false")"
+                                aria-label="@day"
+                                @onclick="() => _newPlanDay = day">
+                            @TrainingUi.ShortDay(day)
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <ErrorAlert Message="@_createError"/>
+
+            <button type="button" class="btn btn-primary btn-block" disabled="@(_isCreating || !IsNewPlanValid)"
+                    @onclick="CreatePlan">
+                @if (_isCreating)
+                {
+                    <span class="loading"></span>
+                }
+                <span>Create plan</span>
+            </button>
+        </div>
+    }
+
+    @if (_isLoading)
+    {
+        <LoadingState Text="Loading plans..."/>
+    }
+    else if (_errorMessage is not null)
+    {
+        <ErrorAlert Message="@_errorMessage" OnRetry="LoadPlans"/>
+    }
+    else if (_plans.Count == 0)
+    {
+        <EmptyState IconName="dumbbell" Title="No training plans yet"
+                    Text="Create a plan for a day of the week, then add workouts and exercises to it.">
+            @if (!_showCreateForm)
+            {
+                <button type="button" class="btn btn-primary" @onclick="ToggleCreateForm">
+                    <Icon Name="plus" Size="16"/>
+                    <span>Create your first plan</span>
+                </button>
+            }
+        </EmptyState>
+    }
+    else
+    {
+        var visiblePlans = VisiblePlans.ToList();
+
+        @if (visiblePlans.Count == 0)
+        {
+            <EmptyState IconName="calendar" Title="@($"Rest day on {_selectedDay}")"
+                        Text="No plan is scheduled for this day."/>
+        }
+        else
+        {
+            <div class="plan-list">
+                @foreach (var plan in visiblePlans)
+                {
+                    <a href="@TrainingUi.PlanUrl(plan.Id)" class="training-plan-card">
+                        <div class="training-plan-main">
+                            <div class="training-plan-title">
+                                <span>@plan.Name</span>
+                                @if (plan.PlannedOn == TrainingUi.Today)
+                                {
+                                    <span class="badge badge-accent">Today</span>
+                                }
+                            </div>
+                            <div class="training-plan-meta">
+                                <Icon Name="calendar" Size="14"/>
+                                <span>@plan.PlannedOn</span>
+                                <span aria-hidden="true">·</span>
+                                <span>@plan.SessionsCount @(plan.SessionsCount == 1 ? "session" : "sessions")</span>
+                            </div>
+                            <div class="training-plan-meta">
+                                <Icon Name="clock" Size="14"/>
+                                <span>Last workout: @TrainingUi.RelativeDay(plan.LastCompletedSessionAt)</span>
+                            </div>
+                        </div>
+                        <Icon Name="chevron-right" Size="18" Class="training-plan-chevron"/>
+                    </a>
+                }
+            </div>
+        }
+    }
+</div>
 
 @code {
+
+    private List<TrainingPlanDto> _plans = [];
+    private DayOfWeek? _selectedDay;
+
+    private bool _isLoading = true;
+    private string? _errorMessage;
+
+    private bool _showCreateForm;
+    private string _newPlanName = string.Empty;
+    private DayOfWeek _newPlanDay = TrainingUi.Today;
+    private bool _isCreating;
+    private string? _createError;
+
+    // Backend Name value object: 3-100 characters.
+    private bool IsNewPlanValid => _newPlanName.Trim().Length is >= 3 and <= 100;
+
+    private IEnumerable<TrainingPlanDto> VisiblePlans =>
+        _plans
+            .Where(p => _selectedDay is null || p.PlannedOn == _selectedDay)
+            .OrderBy(p => Array.IndexOf(TrainingUi.WeekOrder, p.PlannedOn))
+            .ThenBy(p => p.Name);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPlans();
+    }
+
+    private async Task LoadPlans()
+    {
+        _isLoading = true;
+        _errorMessage = null;
+
+        // Plans are few per user, so one large page is enough for the weekly view.
+        var response = await ApiClient.GetAsync<PaginatedList<TrainingPlanDto>>(
+            $"{TrainingUi.Api}/training-plans?page=1&pageSize=50");
+
+        if (response is { IsSuccess: true, Value: not null })
+            _plans = response.Value.Items;
+        else
+            _errorMessage = response.Message ?? "Failed to load training plans.";
+
+        _isLoading = false;
+    }
+
+    private void ToggleDay(DayOfWeek day)
+        => _selectedDay = _selectedDay == day ? null : day;
+
+    private void ToggleCreateForm()
+    {
+        _showCreateForm = !_showCreateForm;
+        _createError = null;
+    }
+
+    private async Task CreatePlan()
+    {
+        if (_isCreating || !IsNewPlanValid)
+            return;
+
+        _isCreating = true;
+        _createError = null;
+
+        var response = await ApiClient.PostAsync<Guid>($"{TrainingUi.Api}/training-plans", new
+        {
+            name = _newPlanName.Trim(),
+            plannedAt = (int)_newPlanDay
+        });
+
+        _isCreating = false;
+
+        if (response.IsSuccess && response.Value != Guid.Empty)
+        {
+            // Go straight to the new plan: its next step is adding a workout.
+            Navigation.NavigateTo(TrainingUi.PlanUrl(response.Value));
+            return;
+        }
+
+        _createError = response.Message ?? "Failed to create the plan.";
+    }
 
 }

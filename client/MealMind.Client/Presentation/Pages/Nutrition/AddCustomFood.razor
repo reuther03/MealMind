@@ -1,16 +1,200 @@
 ﻿@page "/nutrition/add-custom-food"
+@inject IApiClient ApiClient
+@inject NavigationManager Navigation
 
-<h3>AddCustomFood</h3>
+<PageTitle>Custom Food · MealMind</PageTitle>
+
+<div class="custom-food-page">
+    <PageHeader Title="Add Custom Food" Subtitle="Values per 100 g" BackHref="@SearchUrl(null)"/>
+
+    <div class="card custom-food-card">
+        <div class="form-group">
+            <label class="form-label" for="cf-name">Name</label>
+            <input id="cf-name" class="input" maxlength="100" placeholder="e.g. Homemade granola"
+                   @bind="_name" @bind:event="oninput"/>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label class="form-label" for="cf-brand">Brand (optional)</label>
+                <input id="cf-brand" class="input" maxlength="100" @bind="_brand"/>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="cf-barcode">Barcode (optional)</label>
+                <input id="cf-barcode" class="input" maxlength="50" inputmode="numeric" @bind="_barcode"/>
+            </div>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label class="form-label" for="cf-kcal">Calories (kcal)</label>
+                <input id="cf-kcal" type="number" class="input" min="0" step="any" @bind="_calories"/>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="cf-protein">Protein (g)</label>
+                <input id="cf-protein" type="number" class="input" min="0" step="any" @bind="_protein"/>
+            </div>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label class="form-label" for="cf-carbs">Carbs (g)</label>
+                <input id="cf-carbs" type="number" class="input" min="0" step="any" @bind="_carbohydrates"/>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="cf-fat">Fat (g)</label>
+                <input id="cf-fat" type="number" class="input" min="0" step="any" @bind="_fat"/>
+            </div>
+        </div>
+
+        <details class="optional-nutrients">
+            <summary>More nutrients (optional)</summary>
+            <div class="form-row-3">
+                <div class="form-group">
+                    <label class="form-label" for="cf-sugar">Sugar (g)</label>
+                    <input id="cf-sugar" type="number" class="input" min="0" step="any" @bind="_sugar"/>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="cf-fiber">Fiber (g)</label>
+                    <input id="cf-fiber" type="number" class="input" min="0" step="any" @bind="_fiber"/>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="cf-salt">Salt (g)</label>
+                    <input id="cf-salt" type="number" class="input" min="0" step="any" @bind="_salt"/>
+                </div>
+            </div>
+        </details>
+
+        <div class="form-group">
+            <label class="form-label" for="cf-category">Category</label>
+            <select id="cf-category" class="input select" @bind="_category">
+                <option value="0">Let AI suggest</option>
+                @foreach (var (value, name) in NutritionUi.Categories)
+                {
+                    <option value="@value">@name</option>
+                }
+            </select>
+        </div>
+
+        <label class="checkbox-row">
+            <input type="checkbox" @bind="_isPrivate"/>
+            <span>Private - only visible to me</span>
+        </label>
+
+        @if (ValidationError is { } validationError && _touched)
+        {
+            <div class="alert alert-warning">@validationError</div>
+        }
+
+        <ErrorAlert Message="@_errorMessage" OnDismiss="() => _errorMessage = null"/>
+
+        <button type="button" class="btn btn-primary btn-block btn-lg" disabled="@_isSaving" @onclick="SaveAsync">
+            @if (_isSaving)
+            {
+                <span class="loading"></span>
+            }
+            <span>Save food</span>
+        </button>
+    </div>
+</div>
 
 @code {
 
-    private class AddCustomFoodModel
+    [SupplyParameterFromQuery]
+    public DateOnly? Date { get; set; }
+
+    [SupplyParameterFromQuery]
+    public int? MealType { get; set; }
+
+    private string _name = string.Empty;
+    private string? _brand;
+    private string? _barcode;
+    private decimal? _calories;
+    private decimal? _protein;
+    private decimal? _carbohydrates;
+    private decimal? _fat;
+    private decimal? _sugar;
+    private decimal? _fiber;
+    private decimal? _salt;
+    private int _category;
+    private bool _isPrivate = true;
+
+    private bool _touched;
+    private bool _isSaving;
+    private string? _errorMessage;
+
+    // Mirrors the backend: Name value object (3-100 chars) and NutritionPer100G rules.
+    private string? ValidationError
     {
-        public string FoodName { get; set; } = string.Empty;
-        public int Calories { get; set; }
-        public int Protein { get; set; }
-        public int Carbohydrates { get; set; }
-        public int Fats { get; set; }
+        get
+        {
+            if (_name.Trim().Length is < 3 or > 100)
+                return "Name must be 3-100 characters.";
+            if (_calories is null || _protein is null || _carbohydrates is null || _fat is null)
+                return "Enter calories, protein, carbs and fat.";
+            if (_calories < 0 || _protein < 0 || _carbohydrates < 0 || _fat < 0 || _sugar < 0 || _fiber < 0 || _salt < 0)
+                return "Values cannot be negative.";
+            if (_protein + _carbohydrates + _fat > 100)
+                return "Protein, carbs and fat can't add up to more than 100 g per 100 g.";
+            if (!NutritionUi.CaloriesMatchMacros(_calories.Value, _protein.Value, _carbohydrates.Value, _fat.Value))
+                return $"Calories don't match the macros (macros give {NutritionUi.MacroCalories(_protein.Value, _carbohydrates.Value, _fat.Value):0} kcal, allowed ±30%).";
+            return null;
+        }
+    }
+
+    private string SearchUrl(string? searchTerm)
+    {
+        var query = new List<string>();
+        if (MealType.HasValue)
+            query.Add($"mealtype={MealType.Value}");
+        if (Date.HasValue)
+            query.Add($"date={Date.Value:yyyy-MM-dd}");
+        if (!string.IsNullOrWhiteSpace(searchTerm))
+            query.Add($"q={Uri.EscapeDataString(searchTerm)}");
+
+        return query.Count == 0 ? "/nutrition/food-search" : $"/nutrition/food-search?{string.Join("&", query)}";
+    }
+
+    private async Task SaveAsync()
+    {
+        _touched = true;
+        if (_isSaving || ValidationError is not null)
+            return;
+
+        _isSaving = true;
+        _errorMessage = null;
+
+        var response = await ApiClient.PostAsync<Guid>($"{IApiClient.NutritionModulePrefix}/food", new
+        {
+            name = _name.Trim(),
+            barcode = string.IsNullOrWhiteSpace(_barcode) ? null : _barcode.Trim(),
+            brand = string.IsNullOrWhiteSpace(_brand) ? null : _brand.Trim(),
+            imageUrl = (string?)null,
+            nutritionPer100G = new
+            {
+                calories = _calories,
+                protein = _protein,
+                carbohydrates = _carbohydrates,
+                fat = _fat,
+                sugar = _sugar,
+                fiber = _fiber,
+                salt = _salt
+            },
+            // No category -> the backend asks AI for tags (needs Ollama running).
+            categories = _category == 0 ? null : new[] { _category },
+            dietaryTags = (int[]?)null,
+            isPrivate = _isPrivate
+        });
+
+        _isSaving = false;
+
+        if (!response.IsSuccess)
+        {
+            _errorMessage = response.Message ?? "Failed to save the food.";
+            return;
+        }
+
+        Navigation.NavigateTo(SearchUrl(_name.Trim()));
     }
 
 }

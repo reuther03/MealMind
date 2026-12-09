@@ -1,0 +1,185 @@
+@* Single-series line chart over dates (inline SVG). Compact = sparkline: no axes, grid or tooltip. *@
+@using static MealMind.Client.Presentation.Components.ChartMath
+
+@if (Points.Count > 0)
+{
+    <div class="line-chart @(Compact ? "compact" : null)" @onmouseleave="() => _hover = null">
+        <svg viewBox="0 0 @Width @Height" class="line-chart-svg" role="@(Compact ? "img" : "group")" aria-label="@AriaLabel">
+            @* <text> is wrapped in <g>: directly inside a Razor code block it would be parsed as Razor's own <text> tag. *@
+            @if (!Compact)
+            {
+                @foreach (var tick in _yTicks)
+                {
+                    <g>
+                        <line x1="@F(PadLeft)" x2="@F(Width - PadRight)" y1="@F(Y(tick))" y2="@F(Y(tick))" class="grid"/>
+                        <text x="@F(PadLeft - 6)" y="@F(Y(tick) + 4)" text-anchor="end" class="axis-label">@tick.ToString("0.#")</text>
+                    </g>
+                }
+
+                <g>
+                    <text x="@F(X(_from))" y="@F(Height - 6)" text-anchor="start" class="axis-label">@_from.ToString("MMM d")</text>
+                    <text x="@F(X(_to))" y="@F(Height - 6)" text-anchor="end" class="axis-label">@_to.ToString("MMM d")</text>
+                </g>
+            }
+
+            @if (Reference is not null)
+            {
+                var refY = Y((double)Reference.Value);
+                <g>
+                    <line x1="@F(PadLeft)" x2="@F(Width - PadRight)" y1="@F(refY)" y2="@F(refY)" class="reference"/>
+                    @if (!Compact && !string.IsNullOrEmpty(ReferenceLabel))
+                    {
+                        <g>
+                            <text x="@F(Width - PadRight)" y="@F(refY - 5)" text-anchor="end" class="reference-label">@ReferenceLabel</text>
+                        </g>
+                    }
+                </g>
+            }
+
+            @if (_hover is { } hovered && !Compact)
+            {
+                <line x1="@F(X(Points[hovered].Date))" x2="@F(X(Points[hovered].Date))"
+                      y1="@F(PadTop)" y2="@F(Height - PadBottom)" class="crosshair"/>
+            }
+
+            <path d="@_path" class="series-line"/>
+
+            @for (var i = 0; i < Points.Count; i++)
+            {
+                var showDot = i == Points.Count - 1 || i == _hover || (!Compact && Points.Count <= 31);
+                if (showDot)
+                {
+                    <circle cx="@F(X(Points[i].Date))" cy="@F(Y((double)Points[i].Value))" r="@(Compact ? 3 : 4)" class="series-dot"/>
+                }
+            }
+
+            @if (!Compact)
+            {
+                @* Hit bands: the whole column around each point reacts, not just the 8px dot. *@
+                @for (var i = 0; i < Points.Count; i++)
+                {
+                    var index = i;
+                    var (left, right) = Band(i);
+                    <rect x="@F(left)" y="@F(PadTop)" width="@F(Math.Max(1, right - left))" height="@F(Height - PadTop - PadBottom)"
+                          class="hit" tabindex="0"
+                          aria-label="@($"{Points[i].Date:ddd, MMM d}: {Points[i].Value:0.#} {Unit}")"
+                          @onmouseenter="() => _hover = index" @onfocus="() => _hover = index" @onblur="() => _hover = null"/>
+                }
+            }
+        </svg>
+
+        @if (_hover is { } h && !Compact)
+        {
+            var ratio = X(Points[h].Date) / Width;
+            <div class="chart-tooltip @(ratio > 0.7 ? "align-right" : ratio < 0.3 ? "align-left" : null)"
+                 style="left: @F(ratio * 100)%;">
+                <strong>@Points[h].Value.ToString("0.#") @Unit</strong>
+                <span>@Points[h].Date.ToString("ddd, MMM d")</span>
+            </div>
+        }
+    </div>
+}
+
+@code {
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ChartPoint> Points { get; set; } = [];
+
+    /// <summary>Start of the x axis (defaults to the first point) - keeps empty days at the edges visible.</summary>
+    [Parameter]
+    public DateOnly? From { get; set; }
+
+    [Parameter]
+    public DateOnly? To { get; set; }
+
+    /// <summary>Horizontal reference line, e.g. target weight.</summary>
+    [Parameter]
+    public decimal? Reference { get; set; }
+
+    [Parameter]
+    public string? ReferenceLabel { get; set; }
+
+    [Parameter]
+    public string Unit { get; set; } = string.Empty;
+
+    [Parameter]
+    public int Height { get; set; } = 200;
+
+    [Parameter]
+    public bool Compact { get; set; }
+
+    [Parameter]
+    public string AriaLabel { get; set; } = "Chart";
+
+    private const int Width = 320;
+
+    private double PadLeft => Compact ? 4 : 36;
+    private double PadRight => Compact ? 4 : 8;
+    private double PadTop => Compact ? 4 : 12;
+    private double PadBottom => Compact ? 4 : 22;
+
+    private DateOnly _from;
+    private DateOnly _to;
+    private double _yMin;
+    private double _yMax;
+    private List<double> _yTicks = [];
+    private string _path = string.Empty;
+    private int? _hover;
+
+    protected override void OnParametersSet()
+    {
+        if (Points.Count == 0)
+            return;
+
+        _from = From ?? Points[0].Date;
+        _to = To ?? Points[^1].Date;
+
+        var values = Points.Select(p => (double)p.Value).ToList();
+        if (Reference is not null)
+            values.Add((double)Reference.Value);
+
+        var min = values.Min();
+        var max = values.Max();
+        var padding = Math.Max(0.5, (max - min) * 0.15);
+
+        var step = NiceStep(max - min + 2 * padding, Compact ? 2 : 4);
+        _yMin = Math.Floor((min - padding) / step) * step;
+        _yMax = Math.Ceiling((max + padding) / step) * step;
+
+        _yTicks = [];
+        for (var tick = _yMin; tick <= _yMax + step / 2; tick += step)
+            _yTicks.Add(Math.Round(tick, 2));
+
+        _path = string.Join(" ", Points.Select((p, i) => $"{(i == 0 ? "M" : "L")}{F(X(p.Date))},{F(Y((double)p.Value))}"));
+
+        if (_hover >= Points.Count)
+            _hover = null;
+    }
+
+    private double X(DateOnly date)
+    {
+        var span = _to.DayNumber - _from.DayNumber;
+        var plotWidth = Width - PadLeft - PadRight;
+        return span <= 0
+            ? PadLeft + plotWidth / 2
+            : PadLeft + (date.DayNumber - _from.DayNumber) / (double)span * plotWidth;
+    }
+
+    private double Y(double value)
+    {
+        var plotHeight = Height - PadTop - PadBottom;
+        return _yMax <= _yMin
+            ? PadTop + plotHeight / 2
+            : PadTop + (_yMax - value) / (_yMax - _yMin) * plotHeight;
+    }
+
+    /// <summary>Horizontal extent of a point's hit band: halfway to each neighbour.</summary>
+    private (double Left, double Right) Band(int i)
+    {
+        var x = X(Points[i].Date);
+        var left = i == 0 ? PadLeft : (X(Points[i - 1].Date) + x) / 2;
+        var right = i == Points.Count - 1 ? Width - PadRight : (x + X(Points[i + 1].Date)) / 2;
+        return (left, right);
+    }
+
+}

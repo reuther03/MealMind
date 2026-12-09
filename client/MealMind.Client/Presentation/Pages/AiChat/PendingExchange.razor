@@ -1,0 +1,17 @@
+@* The user's message shown right away + an animated "assistant is typing" bubble, while the reply is generated. *@
+<div class="pending-message pending-user">
+    <p>@Prompt</p>
+    <div class="pending-time">Sent</div>
+</div>
+<div class="pending-message pending-assistant" role="status" aria-label="Assistant is typing">
+    <span class="typing-dot"></span>
+    <span class="typing-dot"></span>
+    <span class="typing-dot"></span>
+</div>
+
+@code {
+
+    [Parameter, EditorRequired]
+    public string Prompt { get; set; } = string.Empty;
+
+}
