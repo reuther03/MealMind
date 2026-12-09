@@ -68,6 +68,10 @@ public record AddFoodEntryCommand(DateOnly DailyLogDate, MealType MealType, stri
                     if (foodDtoResult is null)
                         return Result<Guid>.NotFound("Food not found by the provided barcode.");
 
+                    // OpenFoodFacts sometimes has no values at all (they come in as 0) - don't save such a product.
+                    if (foodDtoResult.NutritionPer100G is { Calories: 0, Protein: 0, Carbohydrates: 0, Fat: 0 })
+                        return Result<Guid>.BadRequest("This product has no nutrition data and can't be logged.");
+
                     food = Food.Create(
                         foodDtoResult.Name,
                         new NutritionPer100G(

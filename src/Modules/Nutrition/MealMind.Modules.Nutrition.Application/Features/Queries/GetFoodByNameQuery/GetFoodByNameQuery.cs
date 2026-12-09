@@ -25,6 +25,9 @@ public record GetFoodByNameQuery(string SearchTerm, int PageSize = 10, int Page 
         public async Task<Result<PaginatedList<FoodDto>>> Handle(GetFoodByNameQuery query, CancellationToken cancellationToken = default)
         {
             var databaseFoods = await _context.Foods
+                // Same rule as for OpenFoodFacts results: a product with no nutrition values is not offered.
+                .Where(x => x.NutritionPer100G.Calories > 0 || x.NutritionPer100G.Protein > 0 ||
+                            x.NutritionPer100G.Carbohydrates > 0 || x.NutritionPer100G.Fat > 0)
                 .WhereIf(!string.IsNullOrWhiteSpace(query.SearchTerm),
                     x => EF.Functions.ILike(x.Name, $"%{query.SearchTerm}%") ||
                         EF.Functions.ILike(x.Brand!, $"%{query.SearchTerm}%"))

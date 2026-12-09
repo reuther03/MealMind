@@ -43,6 +43,10 @@ public class OpenFoodFactsService : IOpenFoodFactsService
         }
 
         var foods = searchResult.Products
+            // OFF can omit "nutriments" entirely (null despite the annotation) or omit the values (they deserialize as 0).
+            .Where(p => p.Nutriments is not null && !string.IsNullOrWhiteSpace(p.ProductName))
+            .Where(p => p.Nutriments.EnergyKcal100G > 0 || p.Nutriments.Proteins100G > 0 ||
+                        p.Nutriments.Fat100G > 0 || p.Nutriments.Carbohydrates100G > 0)
             .Select(OpenFoodFactsDto.MapFoodDto)
             .ToList();
 
@@ -64,7 +68,8 @@ public class OpenFoodFactsService : IOpenFoodFactsService
         var content = await response.Content.ReadAsStringAsync(cancellationToken);
         var searchResult = JsonSerializer.Deserialize<OpenFoodFactsBarcodeResponseDto>(content, _jsonSerializerOptions);
 
-        if (searchResult?.Product is not null)
+        // "nutriments" can be missing in OFF data (null at runtime) - MapFoodDto would throw.
+        if (searchResult?.Product is { Nutriments: not null })
             return OpenFoodFactsDto.MapFoodDto(searchResult.Product);
 
         _logger.LogInformation("No products found for barcode: {Barcode}", barcode);

@@ -33,4 +33,10 @@ internal class DailyLogRepository : Repository<DailyLog, NutritionDbContext>, ID
     public async Task<bool> ExistsWithDateAsync(DateOnly date, UserId userId, CancellationToken cancellationToken = default)
         => await _context.DailyLogs
             .AnyAsync(x => x.CurrentDate == date && x.UserId == userId, cancellationToken);
+
+    // Without meals: callers only touch day-level fields (e.g. CaloriesGoal).
+    public async Task<List<DailyLog>> GetFromDateAsync(DateOnly fromDate, UserId userId, CancellationToken cancellationToken = default)
+        => await _context.DailyLogs
+            .Where(x => x.UserId == userId && x.CurrentDate >= fromDate)
+            .ToListAsync(cancellationToken);
 }

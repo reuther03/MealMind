@@ -95,6 +95,33 @@ public class FoodEntry : Entity<Guid>
         );
     }
 
+    /// <summary>Changes the portion size; all nutrient totals are rescaled proportionally.</summary>
+    public void ChangeQuantity(decimal quantityInGrams)
+    {
+        if (quantityInGrams <= 0)
+            throw new DomainException("Quantity must be greater than zero");
+
+        var factor = quantityInGrams / QuantityInGrams;
+
+        QuantityInGrams = quantityInGrams;
+        TotalCalories = Math.Round(TotalCalories * factor, 2);
+        TotalProteins = Math.Round(TotalProteins * factor, 2);
+        TotalCarbohydrates = Math.Round(TotalCarbohydrates * factor, 2);
+        TotalFats = Math.Round(TotalFats * factor, 2);
+        TotalSugars = TotalSugars.HasValue ? Math.Round(TotalSugars.Value * factor, 2) : null;
+        TotalSaturatedFats = TotalSaturatedFats.HasValue ? Math.Round(TotalSaturatedFats.Value * factor, 2) : null;
+        TotalFiber = TotalFiber.HasValue ? Math.Round(TotalFiber.Value * factor, 2) : null;
+        TotalSodium = TotalSodium.HasValue ? Math.Round(TotalSodium.Value * factor, 2) : null;
+        TotalSalt = TotalSalt.HasValue ? Math.Round(TotalSalt.Value * factor, 2) : null;
+        TotalCholesterol = TotalCholesterol.HasValue ? Math.Round(TotalCholesterol.Value * factor, 2) : null;
+    }
+
+    /// <summary>Same food and values under a new id - used when moving an entry to another meal.</summary>
+    public FoodEntry Copy()
+        => new(Guid.NewGuid(), FoodId, FoodName, FoodBrand, QuantityInGrams, TotalCalories, TotalProteins,
+            TotalCarbohydrates, TotalFats, TotalSugars, TotalSaturatedFats, TotalFiber, TotalSodium, TotalSalt,
+            TotalCholesterol, Source);
+
     public static FoodEntry CreateFromImageAnalyze(Name foodName, decimal quantityInGrams, decimal totalCalories, decimal totalProteins,
         decimal totalCarbohydrates, decimal totalFats)
     {

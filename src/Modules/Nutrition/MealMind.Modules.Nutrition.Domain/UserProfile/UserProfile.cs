@@ -1,5 +1,6 @@
 ﻿using MealMind.Modules.Nutrition.Domain.Food;
 using MealMind.Modules.Nutrition.Domain.Tracking;
+using MealMind.Shared.Abstractions.Exception;
 using MealMind.Shared.Abstractions.Kernel.Primitives;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects.Enums;
@@ -46,13 +47,34 @@ public class UserProfile : AggregateRoot<UserId>
         _nutritionTargets.Add(nutritionTarget);
     }
 
+    public void NutritionTargetUpdate(Guid TargetId, decimal calories, decimal proteinGrams, decimal carbohydrateGrams, decimal fatGrams, decimal waterIntake)
+    {
+        var nutritionTarget = _nutritionTargets.FirstOrDefault(x => x.Id == TargetId);
+        if (nutritionTarget is null)
+            throw new InvalidOperationException("Nutrition target not found.");
+
+        nutritionTarget.UpdateForGrams(calories, proteinGrams, carbohydrateGrams, fatGrams, waterIntake);
+    }
+
     public void AddFavoriteFood(FoodId foodId)
     {
         if (_favoriteFoods.Contains(foodId))
-            throw new InvalidOperationException("Food is already in favorites.");
+            throw new DomainException("Food is already in favorites.");
 
         _favoriteFoods.Add(foodId);
     }
+
+    public void RemoveFavoriteFood(FoodId foodId)
+    {
+        if (!_favoriteFoods.Remove(foodId))
+            throw new DomainException("Food is not in favorites.");
+    }
+
+    /// <summary>Calories of the nutrition target active on the given day, or null when no target covers it.</summary>
+    public decimal? GetCaloriesGoalFor(DayOfWeek dayOfWeek)
+        => _nutritionTargets
+            .FirstOrDefault(t => t.ActiveDays.Any(d => d.DayOfWeek == dayOfWeek))
+            ?.Calories;
 
     public void AddFavoriteMeal(Guid mealId)
     {
