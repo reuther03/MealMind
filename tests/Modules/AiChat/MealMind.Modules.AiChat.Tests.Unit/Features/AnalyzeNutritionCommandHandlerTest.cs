@@ -79,7 +79,7 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(aiUser);
         _conversationRepositoryMock
-            .Setup(x => x.GetByIdAsync(conversationId, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetByIdAsync(conversationId, aiUser.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Conversation)null!);
 
         var command = new AnalyzeNutritionCommand(conversationId, "What should I eat?");
@@ -105,7 +105,7 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(aiUser);
         _conversationRepositoryMock
-            .Setup(x => x.GetByIdAsync(conversation.Id, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetByIdAsync(conversation.Id, aiUser.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(conversation);
         _conversationRepositoryMock
             .Setup(x => x.GetUserDailyConversationPromptsCountAsync(aiUser.Id, It.IsAny<CancellationToken>()))
@@ -136,7 +136,7 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(aiUser);
         _conversationRepositoryMock
-            .Setup(x => x.GetByIdAsync(conversation.Id, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetByIdAsync(conversation.Id, aiUser.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(conversation);
         _conversationRepositoryMock
             .Setup(x => x.GetUserDailyConversationPromptsCountAsync(aiUser.Id, It.IsAny<CancellationToken>()))
@@ -165,7 +165,7 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(aiUser);
         _conversationRepositoryMock
-            .Setup(x => x.GetByIdAsync(conversation.Id, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetByIdAsync(conversation.Id, aiUser.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(conversation);
         _conversationRepositoryMock
             .Setup(x => x.GetUserDailyConversationPromptsCountAsync(aiUser.Id, It.IsAny<CancellationToken>()))
@@ -213,7 +213,7 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(aiUser);
         _conversationRepositoryMock
-            .Setup(x => x.GetByIdAsync(conversation.Id, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetByIdAsync(conversation.Id, aiUser.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(conversation);
         _conversationRepositoryMock
             .Setup(x => x.GetUserDailyConversationPromptsCountAsync(aiUser.Id, It.IsAny<CancellationToken>()))
@@ -281,7 +281,7 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(aiUser);
         _conversationRepositoryMock
-            .Setup(x => x.GetByIdAsync(conversation.Id, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetByIdAsync(conversation.Id, aiUser.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(conversation);
         _conversationRepositoryMock
             .Setup(x => x.GetUserDailyConversationPromptsCountAsync(aiUser.Id, It.IsAny<CancellationToken>()))

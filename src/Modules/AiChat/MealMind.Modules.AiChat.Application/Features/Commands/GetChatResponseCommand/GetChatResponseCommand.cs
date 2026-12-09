@@ -53,7 +53,7 @@ public record GetChatResponseCommand(
             if (aiUser is null)
                 return Result<StructuredResponse>.NotFound("AI Chat user not found.");
 
-            var conversation = await _conversationRepository.GetByIdAsync(request.ConversationId, cancellationToken);
+            var conversation = await _conversationRepository.GetByIdAsync(aiUser.Id, request.ConversationId, cancellationToken);
             if (conversation is null)
                 return Result<StructuredResponse>.NotFound("Conversation not found.");
 

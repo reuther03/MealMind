@@ -16,9 +16,10 @@ internal class ConversationRepository : Repository<Conversation, AiChatDbContext
         _dbContext = dbContext;
     }
 
-    public async Task<Conversation?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<Conversation?> GetByIdAsync(Guid aiChatUserId, Guid id, CancellationToken cancellationToken = default)
         => await _dbContext.ChatConversations
             .Include(x => x.ChatMessages)
+            .Where(x => x.UserId == UserId.From(aiChatUserId))
             .FirstOrDefaultAsync(x => x.Id == ConversationId.From(id), cancellationToken);
 
     public async Task<int> GetUserDailyConversationPromptsCountAsync(Guid aiChatUserId, CancellationToken cancellationToken = default)

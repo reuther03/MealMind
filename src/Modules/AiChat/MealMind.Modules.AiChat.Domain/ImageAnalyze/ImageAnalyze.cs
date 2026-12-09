@@ -109,4 +109,13 @@ public class ImageAnalyze : Entity<Guid>
             savedAt
         );
     }
+
+    /// <summary>One analysis goes to the daily log once - saving it again would duplicate the entry.</summary>
+    public void MarkAsSaved()
+    {
+        if (SavedAt is not null)
+            throw new DomainException("This analysis has already been saved to the daily log.");
+
+        SavedAt = DateTime.UtcNow;
+    }
 }

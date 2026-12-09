@@ -25,16 +25,18 @@ public class GetCaloriesFromImageEndpoint : EndpointBase
             .RequireAuthorization()
             .DisableAntiforgery()
             .WithDocumentation("Get Calories From Image",
-                "Analyzes food image using AI vision model and returns detailed nutrition estimates. Can optionally save to user's daily log. EstimationMode: 0=Minimal (conservative), 1=Average (balanced), 2=Maximal (aggressive). Requires multipart/form-data.",
+                "Analyzes food image using AI vision model and returns detailed nutrition estimates. Pass the returned sessionId with a new prompt to send a correction; save the result with save-food-analyze. Requires multipart/form-data.",
                 """
                 Form Data:
+                - sessionId: "8b1f6a3e-2c4f-4a90-9c7e-6b1f2e3d4a5b" (optional - set to correct an earlier analysis)
                 - prompt: "Analyze this burger meal" (optional)
-                - List<DetectedFoodResponse> userProvidedFoods: (optional - list of user-identified foods in the image)
                 - image: <multipart_file> (required - JPEG/PNG image)
                 """,
                 """
                 {
                   "value": {
+                    "sessionId": "8b1f6a3e-2c4f-4a90-9c7e-6b1f2e3d4a5b",
+                    "correctionId": null,
                     "detectedFoods": [
                       {
                         "foodName": "Cheeseburger",

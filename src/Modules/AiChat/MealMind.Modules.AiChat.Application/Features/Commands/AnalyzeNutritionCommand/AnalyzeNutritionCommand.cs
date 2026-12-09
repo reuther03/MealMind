@@ -17,7 +17,7 @@ public record AnalyzeNutritionCommand(
     [property: JsonIgnore]
     Guid ConversationId,
     string Prompt,
-    int? Weeks = null
+    int Weeks = 1
 ) : ICommand<StructuredResponse>
 {
     public sealed class Handler : ICommandHandler<AnalyzeNutritionCommand, StructuredResponse>
@@ -51,7 +51,7 @@ public record AnalyzeNutritionCommand(
             if (aiUser is null)
                 return Result<StructuredResponse>.NotFound("AI Chat user not found.");
 
-            var conversation = await _conversationRepository.GetByIdAsync(request.ConversationId, cancellationToken);
+            var conversation = await _conversationRepository.GetByIdAsync(aiUser.Id, request.ConversationId, cancellationToken);
             if (conversation is null)
                 return Result<StructuredResponse>.NotFound("Conversation not found.");
 
