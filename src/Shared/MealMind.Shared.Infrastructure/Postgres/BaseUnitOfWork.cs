@@ -19,25 +19,10 @@ public abstract class BaseUnitOfWork<T> : IBaseUnitOfWork where T : DbContext
 
     public virtual async Task<Result> CommitAsync(CancellationToken cancellationToken = default)
     {
-        bool commitStatus;
+        await _context.SaveChangesAsync(cancellationToken);
+        await PublishDomainEvents();
 
-        try
-        {
-            var changes =  await _context.SaveChangesAsync(cancellationToken);
-            if (changes <= 0)
-                return Result.InternalServerError("An error occurred while saving changes to the database.");
-
-            await PublishDomainEvents();
-            commitStatus = true;
-        }
-        catch (Exception)
-        {
-            commitStatus = false;
-        }
-
-        return commitStatus
-            ? Result.Ok()
-            : Result.InternalServerError("An error occurred while saving changes to the database.");
+        return Result.Ok();
     }
 
     private async Task PublishDomainEvents()

@@ -9,6 +9,7 @@ public static class FoodEntryMapper
     public static Expression<Func<FoodEntry, FoodEntryDto>> Projection { get; }
         = entity => new FoodEntryDto
         {
+            Id = entity.Id,
             FoodId = entity.FoodId != null ? entity.FoodId.Value : null,
             FoodName = entity.FoodName.Value,
             FoodBrand = entity.FoodBrand != null ? entity.FoodBrand.Value : null,

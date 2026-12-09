@@ -44,6 +44,7 @@ public record GetDailyLogsRangeQuery(DateOnly StartDate, DateOnly EndDate) : IQu
                             Name = m.Name!.Value,
                             Foods = m.Foods.Select(f => new FoodEntryDto
                             {
+                                Id = f.Id,
                                 FoodId = f.FoodId != null ? f.FoodId.Value : null,
                                 FoodName = f.FoodName.Value,
                                 FoodBrand = f.FoodBrand != null ? f.FoodBrand.Value : null,

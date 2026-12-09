@@ -1,40 +1,23 @@
 .nutrition-page {
     display: flex;
     flex-direction: column;
-    min-height: 100%;
 }
 
-.loading-state {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-3);
-    padding: var(--space-8);
-    flex: 1;
-}
-
-.empty-state {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: 1;
-    padding: var(--space-8);
-}
-
-/* Date Navigation */
 .date-nav {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: var(--space-4);
+    padding: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-4);
     background: var(--bg-elevated);
-    border-bottom: 1px solid var(--border);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
 }
 
 .date-nav-btn {
-    width: 40px;
-    height: 40px;
-    display: flex;
+    width: 36px;
+    height: 36px;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     color: var(--text-secondary);
@@ -48,16 +31,12 @@
 }
 
 .date-nav-title {
+    margin: 0;
+    font-size: var(--text-base);
     font-weight: var(--font-semibold);
     color: var(--text-primary);
 }
 
-/* Content Area */
-.nutrition-content {
-    padding: var(--space-4);
-}
-
-/* Calorie Progress Card */
 .calorie-card {
     background: var(--bg-elevated);
     border: 1px solid var(--border);
@@ -69,7 +48,7 @@
 .calorie-header {
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
+    align-items: center;
     margin-bottom: var(--space-3);
 }
 
@@ -85,21 +64,10 @@
     margin-left: var(--space-1);
 }
 
-.progress-bar {
-    height: 8px;
-    background: var(--bg-base);
-    border-radius: var(--radius-full);
-    overflow: hidden;
+::deep .calorie-icon {
+    color: var(--accent);
 }
 
-.progress-fill {
-    height: 100%;
-    background: var(--accent);
-    border-radius: var(--radius-full);
-    transition: width 0.3s ease;
-}
-
-/* Macro Cards Grid */
 .macro-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -107,35 +75,11 @@
     margin-bottom: var(--space-4);
 }
 
-.macro-card {
-    background: var(--bg-elevated);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    padding: var(--space-3);
-    text-align: center;
-}
-
-.macro-label {
-    font-size: var(--text-xs);
-    color: var(--text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    margin-bottom: var(--space-1);
-}
-
-.macro-value {
-    font-size: var(--text-lg);
-    font-weight: var(--font-semibold);
-    color: var(--text-primary);
-}
-
-/* Meal Cards */
 .meal-card {
     background: var(--bg-elevated);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     margin-bottom: var(--space-3);
-    overflow: hidden;
 }
 
 .meal-header {
@@ -154,15 +98,12 @@
 .meal-add-btn {
     width: 32px;
     height: 32px;
-    display: flex;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     background: var(--accent);
     color: white;
     border-radius: var(--radius-md);
-    text-decoration: none;
-    font-size: var(--text-lg);
-    font-weight: var(--font-bold);
     transition: background 0.15s ease;
 }
 
@@ -177,8 +118,8 @@
 
 .food-item {
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    gap: var(--space-2);
     padding: var(--space-2) 0;
     border-bottom: 1px solid var(--border);
 }
@@ -187,18 +128,127 @@
     border-bottom: none;
 }
 
+.food-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
 .food-name {
     color: var(--text-primary);
+}
+
+.food-qty {
+    font-size: var(--text-xs);
+    color: var(--text-tertiary);
 }
 
 .food-calories {
     color: var(--text-secondary);
     font-size: var(--text-sm);
+    white-space: nowrap;
+}
+
+/* ⋯ menu */
+
+.food-menu {
+    position: relative;
+}
+
+.food-menu.open {
+    z-index: 20; /* above .menu-backdrop and the following rows */
+}
+
+.food-menu-btn {
+    width: 32px;
+    height: 32px;
+}
+
+.food-menu-popup {
+    position: absolute;
+    top: calc(100% + var(--space-1));
+    right: 0;
+    min-width: 140px;
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-1);
+    background: var(--bg-card);
+    border: 1px solid var(--border-hover);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+}
+
+.food-menu-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    text-align: left;
+}
+
+.food-menu-item:hover {
+    background: var(--bg-hover);
+}
+
+.food-menu-item.danger {
+    color: var(--error);
+}
+
+.menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+}
+
+/* Inline edit */
+
+.food-edit {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    margin: var(--space-2) 0;
+    background: var(--bg-card);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-md);
+}
+
+.food-edit-name {
+    font-weight: var(--font-medium);
+    color: var(--text-primary);
+}
+
+.food-edit-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-2);
+}
+
+.food-edit-qty {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.food-edit-row .input {
+    min-width: 0;
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--text-sm);
+}
+
+.food-edit-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
 }
 
 .meal-empty {
     color: var(--text-tertiary);
-    font-style: italic;
+    font-size: var(--text-sm);
     text-align: center;
     padding: var(--space-2) 0;
 }
@@ -209,5 +259,58 @@
     border-top: 1px solid var(--border);
     font-weight: var(--font-medium);
     color: var(--text-secondary);
+    font-size: var(--text-sm);
+}
+
+/* Links under the calorie bar */
+
+.calorie-links {
+    display: flex;
+    justify-content: space-between;
+    margin-top: var(--space-3);
+    font-size: var(--text-sm);
+}
+
+.calorie-links a {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--text-secondary);
+}
+
+.calorie-links a:hover {
+    color: var(--accent);
+}
+
+/* Weight of the selected day */
+
+.day-weight {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-4);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+}
+
+.day-weight-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 1;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+}
+
+.day-weight-value {
+    color: var(--text-primary);
+    font-weight: var(--font-semibold);
+}
+
+.day-weight-input {
+    width: 96px;
+    padding: var(--space-2) var(--space-3);
     font-size: var(--text-sm);
 }

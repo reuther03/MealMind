@@ -1,0 +1,120 @@
+.training-page {
+    display: flex;
+    flex-direction: column;
+}
+
+.week-strip {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: var(--space-2);
+    margin-bottom: var(--space-4);
+}
+
+.week-day {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-2) 0;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-full);
+    color: var(--text-secondary);
+    transition: all 0.15s ease;
+}
+
+.week-day:hover {
+    border-color: var(--border-hover);
+    color: var(--text-primary);
+}
+
+.week-day.today {
+    border-color: var(--accent);
+    color: var(--text-primary);
+}
+
+.week-day.selected {
+    background: var(--accent-subtle);
+    border-color: var(--accent);
+    color: var(--text-primary);
+}
+
+.week-day-name {
+    font-size: var(--text-xs);
+    font-weight: var(--font-semibold);
+}
+
+.week-day-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-full);
+    background: transparent;
+}
+
+.week-day-dot.active {
+    background: var(--accent);
+}
+
+.create-plan-card {
+    margin-bottom: var(--space-4);
+}
+
+.day-toggle .toggle-btn {
+    padding: var(--space-2) 0;
+}
+
+.day-toggle .toggle-btn.active {
+    color: white;
+}
+
+.plan-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.training-plan-card {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    color: var(--text-primary);
+    text-decoration: none;
+    transition: all 0.15s ease;
+}
+
+.training-plan-card:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-hover);
+}
+
+.training-plan-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.training-plan-title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: var(--font-semibold);
+}
+
+.training-plan-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+
+::deep .training-plan-chevron {
+    color: var(--text-tertiary);
+    flex-shrink: 0;
+}

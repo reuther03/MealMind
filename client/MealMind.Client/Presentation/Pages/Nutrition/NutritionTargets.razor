@@ -1,0 +1,245 @@
+@page "/nutrition/targets"
+@using MealMind.Client.Presentation.Pages.Training
+@using MealMind.Shared.Contracts.Dto.Nutrition
+@inject IApiClient ApiClient
+@inject NavigationManager Navigation
+
+<PageTitle>Nutrition goals · MealMind</PageTitle>
+
+<div class="targets-page">
+    <PageHeader Title="Nutrition goals" Subtitle="Daily calories, macros and water" BackHref="/nutrition"/>
+
+    @if (_isLoading)
+    {
+        <LoadingState/>
+    }
+    else if (_loadError is not null)
+    {
+        <ErrorAlert Message="@_loadError" OnRetry="LoadAsync"/>
+    }
+    else
+    {
+        @for (var i = 0; i < _targets.Count; i++)
+        {
+            var index = i;
+            var target = _targets[i];
+            <div class="target-card">
+                <div class="target-card-title">Plan @(index + 1)</div>
+
+                <div class="day-grid">
+                    @foreach (var day in TrainingUi.WeekOrder)
+                    {
+                        var selected = target.Days.Contains(day);
+                        var usedByOther = _targets.Where((t, j) => j != index).Any(t => t.Days.Contains(day));
+                        <button type="button"
+                                class="day-card @(selected ? "selected" : null) @(usedByOther ? "disabled" : null)"
+                                aria-pressed="@(selected ? "true" : "false")" aria-label="@day"
+                                disabled="@usedByOther"
+                                @onclick="() => ToggleDay(target, day)">
+                            <span class="day-name">@TrainingUi.ShortDay(day)</span>
+                            <span class="day-check" aria-hidden="true">✓</span>
+                        </button>
+                    }
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label" for="@($"t{index}-kcal")">Calories (kcal)</label>
+                        <input id="@($"t{index}-kcal")" type="number" class="input" min="1" step="1"
+                               @bind="target.Calories" @bind:event="oninput"/>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="@($"t{index}-water")">Water (L)</label>
+                        <input id="@($"t{index}-water")" type="number" class="input" min="0" max="20" step="0.1"
+                               @bind="target.WaterIntake"/>
+                    </div>
+                </div>
+
+                <div class="form-row-3">
+                    <div class="form-group">
+                        <label class="form-label" for="@($"t{index}-p")">Protein (g)</label>
+                        <input id="@($"t{index}-p")" type="number" class="input" min="0" step="1"
+                               @bind="target.Protein" @bind:event="oninput"/>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="@($"t{index}-c")">Carbs (g)</label>
+                        <input id="@($"t{index}-c")" type="number" class="input" min="0" step="1"
+                               @bind="target.Carbohydrates" @bind:event="oninput"/>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="@($"t{index}-f")">Fats (g)</label>
+                        <input id="@($"t{index}-f")" type="number" class="input" min="0" step="1"
+                               @bind="target.Fats" @bind:event="oninput"/>
+                    </div>
+                </div>
+
+                <p class="text-muted text-sm">
+                    Macros = @((int)Math.Round(NutritionUi.MacroCalories(target.Protein ?? 0, target.Carbohydrates ?? 0, target.Fats ?? 0))) kcal
+                    (must be within ±@NutritionUi.TargetCalorieMargin of daily calories)
+                </p>
+            </div>
+        }
+
+        @if (ValidationError is { } validationError)
+        {
+            <div class="alert alert-warning">@validationError</div>
+        }
+
+        <ErrorAlert Message="@_saveError" OnDismiss="() => _saveError = null"/>
+
+        <p class="text-muted text-sm">Saving updates the goal for today and all upcoming days.</p>
+
+        <button type="button" class="btn btn-primary btn-block btn-lg"
+                disabled="@(_isSaving || ValidationError is not null || !HasChanges)" @onclick="SaveAsync">
+            @if (_isSaving)
+            {
+                <span class="loading"></span>
+            }
+            <span>Save goals</span>
+        </button>
+    }
+</div>
+
+@code {
+
+    private List<TargetForm> _targets = [];
+    private bool _isLoading = true;
+    private bool _isSaving;
+    private string? _loadError;
+    private string? _saveError;
+
+    private bool HasChanges => _targets.Any(t => t.IsChanged);
+
+    // Mirrors the backend rules (NutritionTarget.UpdateForGrams, sign-up validator); every day must have exactly one plan.
+    private string? ValidationError
+    {
+        get
+        {
+            for (var i = 0; i < _targets.Count; i++)
+            {
+                var t = _targets[i];
+                var plan = $"Plan {i + 1}";
+
+                if (t.Days.Count == 0)
+                    return $"{plan}: select at least one day.";
+                if (t.Calories is null or <= 0 or > 10000)
+                    return $"{plan}: calories must be between 1 and 10,000.";
+                if (t.WaterIntake is null or < 0 or > 20)
+                    return $"{plan}: water must be between 0 and 20 L.";
+                if (t.Protein is null or < 0 || t.Carbohydrates is null or < 0 || t.Fats is null or < 0)
+                    return $"{plan}: enter protein, carbs and fats (0 or more).";
+
+                var macroCalories = NutritionUi.MacroCalories(t.Protein.Value, t.Carbohydrates.Value, t.Fats.Value);
+                if (Math.Abs(macroCalories - t.Calories.Value) > NutritionUi.TargetCalorieMargin)
+                    return $"{plan}: macros add up to {macroCalories:0} kcal, but calories are {t.Calories:0}.";
+            }
+
+            var uncovered = TrainingUi.WeekOrder.Where(d => !_targets.Any(t => t.Days.Contains(d))).ToList();
+            return uncovered.Count > 0
+                ? $"Not assigned to any plan: {string.Join(", ", uncovered.Select(d => d.ToString()[..3]))}."
+                : null;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        _loadError = null;
+
+        var response = await ApiClient.GetAsync<UserProfileDto>($"{IApiClient.NutritionModulePrefix}/user-profile");
+        if (response is { IsSuccess: true, Value: not null })
+            _targets = response.Value.NutritionTargets.Select(TargetForm.From).ToList();
+        else
+            _loadError = response.Message ?? "Failed to load your goals.";
+
+        _isLoading = false;
+    }
+
+    private static void ToggleDay(TargetForm target, DayOfWeek day)
+    {
+        if (!target.Days.Remove(day))
+            target.Days.Add(day);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_isSaving || ValidationError is not null)
+            return;
+
+        _isSaving = true;
+        _saveError = null;
+
+        // Plans that give days away are saved first, so a day moving between plans is never in two at once.
+        var changed = _targets
+            .Where(t => t.IsChanged)
+            .OrderBy(t => t.Days.Count - t.OriginalDays.Count)
+            .ToList();
+
+        foreach (var target in changed)
+        {
+            var response = await ApiClient.PutAsync<bool>($"{IApiClient.NutritionModulePrefix}/nutrition-target", new
+            {
+                nutritionTargetId = target.Id,
+                calories = target.Calories,
+                nutritionInGramsPayload = new
+                {
+                    proteinInGrams = target.Protein,
+                    carbohydratesInGrams = target.Carbohydrates,
+                    fatsInGrams = target.Fats
+                },
+                nutritionInPercentPayload = (object?)null,
+                waterIntake = target.WaterIntake,
+                activeDays = target.Days.Select(d => (int)d).ToList()
+            });
+
+            if (!response.IsSuccess)
+            {
+                _saveError = response.Message ?? "Failed to save goals.";
+                _isSaving = false;
+                await LoadAsync(); // show what was actually saved
+                return;
+            }
+        }
+
+        _isSaving = false;
+        Navigation.NavigateTo("/nutrition");
+    }
+
+    private sealed class TargetForm
+    {
+        public Guid Id { get; init; }
+        public decimal? Calories { get; set; }
+        public decimal? Protein { get; set; }
+        public decimal? Carbohydrates { get; set; }
+        public decimal? Fats { get; set; }
+        public decimal? WaterIntake { get; set; }
+        public HashSet<DayOfWeek> Days { get; init; } = [];
+
+        public required NutritionTargetDto Original { get; init; }
+        public HashSet<DayOfWeek> OriginalDays { get; init; } = [];
+
+        public bool IsChanged =>
+            Calories != Original.Calories || Protein != Original.ProteinGrams ||
+            Carbohydrates != Original.CarbohydratesGrams || Fats != Original.FatsGrams ||
+            WaterIntake != Original.WaterIntake || !Days.SetEquals(OriginalDays);
+
+        public static TargetForm From(NutritionTargetDto dto) => new()
+        {
+            Id = dto.Id,
+            Calories = dto.Calories,
+            Protein = dto.ProteinGrams,
+            Carbohydrates = dto.CarbohydratesGrams,
+            Fats = dto.FatsGrams,
+            WaterIntake = dto.WaterIntake,
+            Days = dto.ActiveDays.ToHashSet(),
+            Original = dto,
+            OriginalDays = dto.ActiveDays.ToHashSet()
+        };
+    }
+
+}

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Blazored.LocalStorage;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
@@ -29,6 +30,9 @@ services.AddScoped<AuthState>();
 services.AddScoped<IApiClient, ApiClient>();
 
 #endregion
+
+// UI text is English, so format dates/numbers the same way regardless of the browser's language.
+CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = new CultureInfo("en-US");
 
 var app = builder.Build();
 

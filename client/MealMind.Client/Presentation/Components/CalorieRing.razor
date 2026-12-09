@@ -1,0 +1,46 @@
+@using System.Globalization
+@* Circular progress (SVG stroke-dasharray). Turns red when Value exceeds Max. *@
+<div class="ring" style="width: @(Size)px; height: @(Size)px;"
+     role="img" aria-label="@($"{(int)Value} of {(int)Max} {Unit}")">
+    <svg width="@Size" height="@Size" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="@RadiusCss" class="ring-track"/>
+        @if (Fraction > 0)
+        {
+            @* Skipped at 0: a zero-length dash with round caps would still draw a dot. *@
+            <circle cx="50" cy="50" r="@RadiusCss" class="ring-fill @(IsOver ? "over" : null)"
+                    stroke-dasharray="@DashCss" transform="rotate(-90 50 50)"/>
+        }
+    </svg>
+    <div class="ring-center">
+        <span class="ring-value">@((int)Math.Round(Value))</span>
+        <span class="ring-label">/ @((int)Math.Round(Max)) @Unit</span>
+    </div>
+</div>
+
+@code {
+
+    [Parameter]
+    public decimal Value { get; set; }
+
+    [Parameter]
+    public decimal Max { get; set; }
+
+    [Parameter]
+    public int Size { get; set; } = 140;
+
+    [Parameter]
+    public string Unit { get; set; } = "kcal";
+
+    private const double Radius = 42;
+    private static readonly double Circumference = 2 * Math.PI * Radius;
+
+    private bool IsOver => Max > 0 && Value > Max;
+
+    private double Fraction => Max <= 0 ? 0 : Math.Clamp((double)(Value / Max), 0, 1);
+
+    private static string RadiusCss => Radius.ToString(CultureInfo.InvariantCulture);
+
+    private string DashCss =>
+        string.Create(CultureInfo.InvariantCulture, $"{Circumference * Fraction:0.##} {Circumference:0.##}");
+
+}

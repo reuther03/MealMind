@@ -9,9 +9,9 @@ using Microsoft.AspNetCore.Http;
 
 namespace MealMind.Modules.AiChat.Application.Features.Commands.CreateFoodWithAiCommand;
 
-public record CreateFoodWithAiCommand(string FoodPrompt, IFormFile? ImageFile) : ICommand<bool>
+public record CreateFoodWithAiCommand(string FoodPrompt, IFormFile? ImageFile) : ICommand<Guid>
 {
-    public sealed class Handler : ICommandHandler<CreateFoodWithAiCommand, bool>
+    public sealed class Handler : ICommandHandler<CreateFoodWithAiCommand, Guid>
     {
         private readonly IAiChatUserRepository _userRepository;
         private readonly IAiChatService _aiChatService;
@@ -29,18 +29,22 @@ public record CreateFoodWithAiCommand(string FoodPrompt, IFormFile? ImageFile) :
             _outboxService = outboxService;
         }
 
-        public async Task<Result<bool>> Handle(CreateFoodWithAiCommand command, CancellationToken cancellationToken)
+        public async Task<Result<Guid>> Handle(CreateFoodWithAiCommand command, CancellationToken cancellationToken)
         {
             var user = await _userRepository.GetByUserIdAsync(_userService.UserId, cancellationToken);
             if (user is null)
-                return Result<bool>.NotFound("AI Chat user not found.");
+                return Result<Guid>.NotFound("AI Chat user not found.");
 
             var response = await _aiChatService.CreateFoodFromPromptAsync(command.FoodPrompt, command.ImageFile ?? null, cancellationToken);
+
+            // Generated here so the client gets the id right away (the Nutrition module creates the food from the outbox later).
+            var foodId = Guid.NewGuid();
 
             await _outboxService.SaveAsync(
                 new FoodCreatedEvent(
                     new FoodDto
                     {
+                        Id = foodId,
                         Name = response.Name,
                         Brand = response.Brand,
                         Categories = response.Categories?.Select(x => x).ToList(),
@@ -59,13 +63,16 @@ public record CreateFoodWithAiCommand(string FoodPrompt, IFormFile? ImageFile) :
                             Cholesterol = response.NutritionPer100G.Cholesterol
                         },
                         CreatedAt = DateTime.UtcNow,
-                        FoodSource = FoodDataSource.User
+                        FoodSource = FoodDataSource.User,
+                        // Same rule as a custom food: private foods belong to their author and only they can find them.
+                        IsPrivate = true,
+                        CreatedBy = user.Id.Value
                     }
                 ), cancellationToken);
 
             await _unitOfWork.CommitAsync(cancellationToken);
 
-            return Result<bool>.Ok(true);
+            return Result<Guid>.Ok(foodId);
         }
     }
 }

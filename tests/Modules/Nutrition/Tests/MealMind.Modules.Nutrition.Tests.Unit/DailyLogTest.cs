@@ -53,6 +53,26 @@ public class DailyLogTest
 
         await Assert.That(() => dailyLog.UpdateCurrentWeight(-75))
             .Throws<DomainException>()
-            .WithMessage("Current weight cannot be negative.");
+            .WithMessage("Weight must be between 10 and 400 kg.");
+    }
+
+    [Test]
+    public async Task UpdateCurrentWeight_AboveRange_ShouldThrow()
+    {
+        var dailyLog = DailyLog.Create(DateOnly.FromDateTime(DateTime.Now), 70, 2000, Guid.NewGuid());
+
+        await Assert.That(() => dailyLog.UpdateCurrentWeight(401))
+            .Throws<DomainException>()
+            .WithMessage("Weight must be between 10 and 400 kg.");
+    }
+
+    [Test]
+    public async Task CreateWithMeals_ShouldCreateOneEmptyMealPerMealTypeAndNoWeight()
+    {
+        var dailyLog = DailyLog.CreateWithMeals(DateOnly.FromDateTime(DateTime.Now), 2000, Guid.NewGuid());
+
+        await Assert.That(dailyLog.Meals.Count).IsEqualTo(Enum.GetValues<MealType>().Length);
+        await Assert.That(dailyLog.CurrentWeight).IsNull();
+        await Assert.That(dailyLog.CaloriesGoal).IsEqualTo(2000);
     }
 }

@@ -1,0 +1,33 @@
+<div class="empty-state">
+    <div class="empty-state-icon">
+        <Icon Name="@IconName" Size="28"/>
+    </div>
+    @if (!string.IsNullOrEmpty(Title))
+    {
+        <div class="empty-state-title">@Title</div>
+    }
+    @if (!string.IsNullOrEmpty(Text))
+    {
+        <div class="empty-state-text">@Text</div>
+    }
+    @if (ChildContent is not null)
+    {
+        <div class="empty-state-actions">@ChildContent</div>
+    }
+</div>
+
+@code {
+
+    [Parameter]
+    public string IconName { get; set; } = "inbox";
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    [Parameter]
+    public string? Text { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+}

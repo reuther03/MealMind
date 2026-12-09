@@ -1,7 +1,550 @@
 ﻿@page "/ai-chat/image-analyze"
+@implements IDisposable
+@using System.Globalization
+@using System.Net.Http.Headers
+@using MealMind.Client.Presentation.Pages.Nutrition
+@using MealMind.Shared.Contracts.Dto.Nutrition
+@inject IApiClient ApiClient
 
-<h3>ImageAnalyze</h3>
+<PageTitle>Food Photo · MealMind</PageTitle>
+
+<div class="image-analyze-page">
+    <PageHeader Title="Analyze Food Photo" Subtitle="AI estimate of calories and macros" BackHref="@BackUrl"/>
+
+    <ErrorAlert Message="@_errorMessage" OnDismiss="() => _errorMessage = null"/>
+
+    @if (_savedTo is { } saved)
+    {
+        <div class="card saved-card" role="status">
+            @if (_entryConfirmed is null)
+            {
+                @* The entry is written by the Nutrition module from the outbox (every ~10 s) - wait for it before sending the user to the log. *@
+                <span class="saved-icon pending"><span class="loading"></span></span>
+                <h2>Adding to @NutritionUi.MealName(saved.MealType)...</h2>
+                <p class="text-muted text-sm">@saved.Date.ToString("dddd, MMM d", CultureInfo.InvariantCulture) · this takes a few seconds.</p>
+            }
+            else
+            {
+                <span class="saved-icon"><Icon Name="check" Size="24"/></span>
+                <h2>Saved to @NutritionUi.MealName(saved.MealType)</h2>
+                <p class="text-muted text-sm">
+                    @saved.Date.ToString("dddd, MMM d", CultureInfo.InvariantCulture)
+                    @(_entryConfirmed == true ? " · it's in your log now." : " · it may take a few more seconds to show up in your log.")
+                </p>
+            }
+            <a href="@($"/nutrition?date={saved.Date:yyyy-MM-dd}")" class="btn btn-primary btn-block">Go to daily log</a>
+            <button type="button" class="btn btn-ghost btn-block" @onclick="StartOver">Analyze another photo</button>
+        </div>
+    }
+    else if (_result is null)
+    {
+        <div class="card photo-card">
+            <label class="photo-drop @(_photoDataUrl is null ? null : "has-photo")">
+                @if (_photoDataUrl is not null)
+                {
+                    <img src="@_photoDataUrl" alt="Selected meal photo"/>
+                    <span class="photo-change">Change photo</span>
+                }
+                else
+                {
+                    <span class="photo-drop-icon"><Icon Name="camera" Size="28"/></span>
+                    <span class="photo-drop-title">Take or choose a photo</span>
+                    <span class="text-muted text-sm">JPEG, PNG or HEIC</span>
+                }
+                @* No "capture" attribute: on phones it hides the gallery, and users often log a photo taken earlier. *@
+                <InputFile OnChange="OnPhotoSelectedAsync" accept="image/*" class="photo-input"
+                           disabled="@(_isPreparingPhoto || _isAnalyzing)"/>
+            </label>
+
+            @if (_isPreparingPhoto)
+            {
+                <LoadingState Text="Preparing photo..."/>
+            }
+
+            <div class="form-group">
+                <label class="form-label" for="ia-prompt">Details (optional)</label>
+                <textarea id="ia-prompt" class="input prompt-input" rows="2" maxlength="@MaxPromptLength"
+                          placeholder="e.g. 200 g chicken, rice cooked in oil"
+                          @bind="_prompt" @bind:event="oninput"></textarea>
+                <span class="form-hint">Weights or ingredients you know make the estimate more accurate.</span>
+            </div>
+
+            <button type="button" class="btn btn-primary btn-block btn-lg"
+                    disabled="@(_photoBytes is null || _isAnalyzing || _isPreparingPhoto)" @onclick="AnalyzeAsync">
+                @if (_isAnalyzing)
+                {
+                    <span class="loading"></span>
+                    <span>Analyzing... this can take a few seconds</span>
+                }
+                else
+                {
+                    <Icon Name="sparkles" Size="18"/>
+                    <span>Analyze</span>
+                }
+            </button>
+        </div>
+    }
+    else
+    {
+        var result = _result;
+
+        <div class="card result-card">
+            <div class="result-header">
+                @if (_photoDataUrl is not null)
+                {
+                    <img src="@_photoDataUrl" alt="Analyzed meal photo" class="result-thumb"/>
+                }
+                <div class="result-title">
+                    <h2>@(string.IsNullOrWhiteSpace(result.FoodName) ? "Your meal" : result.FoodName)</h2>
+                    <span class="text-muted text-sm">
+                        @Grams(result.TotalQuantityInGrams) · @ConfidenceLabel(result.TotalConfidenceScore)
+                    </span>
+                    @if (_correctionCount > 0)
+                    {
+                        <span class="badge badge-accent">Corrected @(_correctionCount)×</span>
+                    }
+                </div>
+            </div>
+
+            @if (result.DetectedFoods.Count == 0)
+            {
+                <div class="alert alert-warning">No food was recognized. Try another photo or describe the meal below.</div>
+            }
+            else
+            {
+                <div class="calorie-range">
+                    <span class="calorie-range-value">@Range(result.TotalMinEstimatedCalories, result.TotalMaxEstimatedCalories)</span>
+                    <span class="calorie-range-unit">kcal</span>
+                </div>
+
+                <div class="macro-ranges">
+                    <div class="macro-range">
+                        <span class="macro-range-label">Protein</span>
+                        <span class="macro-range-value">@Range(result.TotalMinEstimatedProteins, result.TotalMaxEstimatedProteins) g</span>
+                    </div>
+                    <div class="macro-range">
+                        <span class="macro-range-label">Carbs</span>
+                        <span class="macro-range-value">@Range(result.TotalMinEstimatedCarbohydrates, result.TotalMaxEstimatedCarbohydrates) g</span>
+                    </div>
+                    <div class="macro-range">
+                        <span class="macro-range-label">Fat</span>
+                        <span class="macro-range-value">@Range(result.TotalMinEstimatedFats, result.TotalMaxEstimatedFats) g</span>
+                    </div>
+                </div>
+
+                <h3 class="section-title">Detected</h3>
+                <ul class="detected-list">
+                    @foreach (var food in result.DetectedFoods)
+                    {
+                        <li class="detected-item">
+                            <div class="detected-info">
+                                <span class="detected-name">@food.FoodName</span>
+                                <span class="text-muted text-xs">@Grams(food.QuantityInGrams) · @ConfidenceLabel(food.ConfidenceScore)</span>
+                            </div>
+                            <span class="detected-kcal">@Range(food.MinEstimatedCalories, food.MaxEstimatedCalories) kcal</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+
+        <div class="card">
+            <h3 class="section-title">Something off?</h3>
+            <div class="form-group">
+                <textarea id="ia-correction" aria-label="Correction" class="input prompt-input" rows="2" maxlength="@MaxPromptLength"
+                          placeholder="e.g. it was 300 g of rice, no sauce"
+                          @bind="_correction" @bind:event="oninput"></textarea>
+            </div>
+            <button type="button" class="btn btn-secondary btn-block"
+                    disabled="@(string.IsNullOrWhiteSpace(_correction) || _isAnalyzing)" @onclick="CorrectAsync">
+                @if (_isAnalyzing)
+                {
+                    <span class="loading"></span>
+                    <span>Re-analyzing...</span>
+                }
+                else
+                {
+                    <Icon Name="refresh" Size="16"/>
+                    <span>Re-analyze with correction</span>
+                }
+            </button>
+        </div>
+
+        @if (result.DetectedFoods.Count > 0)
+        {
+            <div class="card">
+                <h3 class="section-title">Save to daily log</h3>
+
+                <span class="form-label" id="ia-estimate-label">Estimate to log</span>
+                <div class="toggle-group estimate-group" role="radiogroup" aria-labelledby="ia-estimate-label">
+                    @foreach (var (mode, name) in EstimationModes)
+                    {
+                        var active = _estimationMode == mode;
+                        <button type="button" role="radio" aria-checked="@(active ? "true" : "false")"
+                                class="toggle-btn @(active ? "active" : null)" @onclick="() => _estimationMode = mode">
+                            <span class="estimate-name">@name</span>
+                            <span class="estimate-kcal">@Kcal(Estimate(mode, result.TotalMinEstimatedCalories, result.TotalMaxEstimatedCalories)) kcal</span>
+                        </button>
+                    }
+                </div>
+
+                <div class="form-row mt-4">
+                    <div class="form-group">
+                        <label class="form-label" for="ia-meal">Meal</label>
+                        <select id="ia-meal" class="input select" @bind="_mealType">
+                            @foreach (var (value, name) in NutritionUi.MealTypes)
+                            {
+                                <option value="@value">@name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="ia-date">Date</label>
+                        <input id="ia-date" type="date" class="input" @bind="_logDate"
+                               min="@MinDate.ToString("yyyy-MM-dd")" max="@Today.ToString("yyyy-MM-dd")"/>
+                    </div>
+                </div>
+
+                <button type="button" class="btn btn-primary btn-block btn-lg" disabled="@(_isSaving || _isAnalyzing)" @onclick="SaveAsync">
+                    @if (_isSaving)
+                    {
+                        <span class="loading"></span>
+                    }
+                    <span>Save @Kcal(Estimate(_estimationMode, result.TotalMinEstimatedCalories, result.TotalMaxEstimatedCalories)) kcal</span>
+                </button>
+            </div>
+        }
+
+        <button type="button" class="btn btn-ghost btn-block" disabled="@(_isAnalyzing || _isSaving)" @onclick="StartOver">
+            Start over with a new photo
+        </button>
+    }
+</div>
 
 @code {
+
+    // Optional context from the entry point (e.g. Add Food for a given meal/day).
+    [SupplyParameterFromQuery]
+    public DateOnly? Date { get; set; }
+
+    [SupplyParameterFromQuery(Name = "mealtype")]
+    public int? MealType { get; set; }
+
+    [SupplyParameterFromQuery]
+    public string? ReturnUrl { get; set; }
+
+    private const int MaxPromptLength = 500;
+
+    // Phone photos are often 5-15 MB. The browser shrinks them to a JPEG that is plenty for the vision model
+    // (and matches the image/jpeg the backend sends to Gemini).
+    private const int MaxPhotoDimension = 1600;
+    private const long MaxOriginalPhotoBytes = 30 * 1024 * 1024;
+    private const long MaxResizedPhotoBytes = 8 * 1024 * 1024;
+
+    // Backend EstimationMode: Minimal = 0, Average = 1, Maximal = 2.
+    private static readonly (int Mode, string Name)[] EstimationModes = [(0, "Low"), (1, "Average"), (2, "High")];
+
+    private byte[]? _photoBytes;
+    private string? _photoDataUrl;
+    private string _prompt = string.Empty;
+    private string _correction = string.Empty;
+
+    private AnalyzedImage? _result;
+    private int _correctionCount;
+
+    private int _estimationMode = 1;
+    private int _mealType;
+    private DateOnly _logDate;
+
+    private bool _isPreparingPhoto;
+    private bool _isAnalyzing;
+    private bool _isSaving;
+    private string? _errorMessage;
+    private (DateOnly Date, int MealType)? _savedTo;
+
+    // null = still waiting for the outbox, true = the entry is in the log, false = gave up waiting.
+    private bool? _entryConfirmed;
+    private CancellationTokenSource? _confirmCts;
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+    private static DateOnly MinDate => Today.AddYears(-5);
+
+    // Only local paths - a query parameter must not send the user to another site.
+    // Browsers drop tabs/newlines and treat "\" as "/", so "/%09/evil.com" or "/\evil.com" would become "//evil.com".
+    private string BackUrl
+        => ReturnUrl is { Length: > 1 } url && url[0] == '/' && url[1] != '/'
+           && !url.Contains('\\') && !url.Any(char.IsControl) && !url.Any(char.IsWhiteSpace)
+            ? url
+            : ReturnUrl == "/" ? "/" : "/ai-chat";
+
+    protected override void OnParametersSet()
+    {
+        _logDate = Date is { } date && date <= Today && date >= MinDate ? date : Today;
+        _mealType = MealType is { } meal && NutritionUi.IsMealType(meal) ? meal : GuessMealType();
+    }
+
+    // A sensible default when the page is opened without a meal (e.g. from Home).
+    private static int GuessMealType() => DateTime.Now.Hour switch
+    {
+        < 11 => 0, // Breakfast
+        < 16 => 1, // Lunch
+        < 21 => 2, // Dinner
+        _ => 3 // Snack
+    };
+
+    private async Task OnPhotoSelectedAsync(InputFileChangeEventArgs e)
+    {
+        _errorMessage = null;
+        var file = e.File;
+
+        // Some browsers report an empty type for HEIC - let the decoder below decide in that case.
+        if (!string.IsNullOrEmpty(file.ContentType) && !file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+        {
+            _errorMessage = "Please choose an image file.";
+            return;
+        }
+
+        if (file.Size > MaxOriginalPhotoBytes)
+        {
+            _errorMessage = "This photo is too large (max 30 MB).";
+            return;
+        }
+
+        _isPreparingPhoto = true;
+        StateHasChanged();
+
+        try
+        {
+            var resized = await file.RequestImageFileAsync("image/jpeg", MaxPhotoDimension, MaxPhotoDimension);
+            await using var stream = resized.OpenReadStream(MaxResizedPhotoBytes);
+            using var memory = new MemoryStream();
+            await stream.CopyToAsync(memory);
+
+            _photoBytes = memory.ToArray();
+            _photoDataUrl = $"data:image/jpeg;base64,{Convert.ToBase64String(_photoBytes)}";
+        }
+        catch (Exception)
+        {
+            // The browser could not decode it (e.g. HEIC on a desktop browser without HEIC support).
+            _photoBytes = null;
+            _photoDataUrl = null;
+            _errorMessage = "Couldn't read this photo. Try a JPEG or PNG.";
+        }
+        finally
+        {
+            _isPreparingPhoto = false;
+        }
+    }
+
+    private Task AnalyzeAsync() => SendAnalysisAsync(null, _prompt);
+
+    private async Task CorrectAsync()
+    {
+        if (_result is null)
+            return;
+
+        if (await SendAnalysisAsync(_result.SessionId, _correction))
+        {
+            _correctionCount++;
+            _correction = string.Empty;
+        }
+    }
+
+    /// <summary>First analysis (no session) or a correction within the session - the backend needs the photo both times.</summary>
+    private async Task<bool> SendAnalysisAsync(Guid? sessionId, string prompt)
+    {
+        if (_photoBytes is null || _isAnalyzing)
+            return false;
+
+        _isAnalyzing = true;
+        _errorMessage = null;
+
+        using var content = new MultipartFormDataContent();
+        var image = new ByteArrayContent(_photoBytes);
+        image.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        content.Add(image, "image", "meal.jpg");
+
+        if (!string.IsNullOrWhiteSpace(prompt))
+            content.Add(new StringContent(prompt.Trim()), "prompt");
+        if (sessionId is not null)
+            content.Add(new StringContent(sessionId.Value.ToString()), "sessionId");
+
+        var response = await ApiClient.PostMultipartAsync<AnalyzedImage>($"{IApiClient.AiChatModulePrefix}/get-calories-from-image", content);
+
+        _isAnalyzing = false;
+
+        if (!response.IsSuccess || response.Value is null)
+        {
+            _errorMessage = response.Message ?? "Failed to analyze the photo. Please try again.";
+            return false;
+        }
+
+        _result = response.Value;
+        return true;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_result is null || _isSaving)
+            return;
+
+        if (_logDate > Today || _logDate < MinDate)
+        {
+            _errorMessage = "Pick a date between 5 years ago and today.";
+            return;
+        }
+
+        _isSaving = true;
+        _errorMessage = null;
+
+        // Entries in the target meal before saving - the new one is detected by the count going up.
+        var date = _logDate;
+        var mealType = _mealType;
+        var baseline = await CountMealEntriesAsync(date, mealType) ?? 0;
+
+        var response = await ApiClient.PostAsync<bool>($"{IApiClient.AiChatModulePrefix}/save-food-analyze", new
+        {
+            sessionId = _result.SessionId,
+            correctionId = _result.CorrectionId,
+            estimationMode = _estimationMode,
+            logDate = _logDate,
+            mealType = _mealType
+        });
+
+        _isSaving = false;
+
+        if (!response.IsSuccess)
+        {
+            _errorMessage = response.Message ?? "Failed to save to the daily log.";
+            return;
+        }
+
+        // The entry is added by the Nutrition module from the outbox, so it lands in the log a few seconds later.
+        _savedTo = (date, mealType);
+        _entryConfirmed = null;
+        StateHasChanged();
+        await WaitForEntryAsync(date, mealType, baseline);
+    }
+
+    private async Task WaitForEntryAsync(DateOnly date, int mealType, int baseline)
+    {
+        _confirmCts?.Cancel();
+        _confirmCts = new CancellationTokenSource();
+        var token = _confirmCts.Token;
+
+        try
+        {
+            // The outbox runs every 10 s, so ~30 s covers one missed tick plus processing.
+            for (var attempt = 0; attempt < 20; attempt++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1.5), token);
+
+                if (await CountMealEntriesAsync(date, mealType) > baseline)
+                {
+                    _entryConfirmed = true;
+                    return;
+                }
+            }
+
+            _entryConfirmed = false;
+        }
+        catch (OperationCanceledException)
+        {
+            // Left the page or started over.
+        }
+    }
+
+    /// <summary>Number of entries in the meal, or null when the day has no log yet (the handler creates it).</summary>
+    private async Task<int?> CountMealEntriesAsync(DateOnly date, int mealType)
+    {
+        var response = await ApiClient.GetAsync<DailyLogDto>($"{IApiClient.NutritionModulePrefix}/dailylog?date={date:yyyy-MM-dd}");
+        if (!response.IsSuccess || response.Value is null)
+            return null;
+
+        return response.Value.Meals.FirstOrDefault(m => m.MealType == mealType)?.Foods.Count ?? 0;
+    }
+
+    private void StartOver()
+    {
+        _photoBytes = null;
+        _photoDataUrl = null;
+        _prompt = string.Empty;
+        _correction = string.Empty;
+        _result = null;
+        _correctionCount = 0;
+        _estimationMode = 1;
+        _savedTo = null;
+        _entryConfirmed = null;
+        _confirmCts?.Cancel();
+        _errorMessage = null;
+    }
+
+    public void Dispose()
+    {
+        _confirmCts?.Cancel();
+        _confirmCts?.Dispose();
+    }
+
+    // Same math as the backend CalculateEstimation.
+    private static decimal Estimate(int mode, decimal min, decimal max) => mode switch
+    {
+        0 => min,
+        2 => max,
+        _ => (min + max) / 2
+    };
+
+    private static string Kcal(decimal value) => Math.Round(value).ToString("0", CultureInfo.InvariantCulture);
+
+    private static string Range(decimal min, decimal max)
+    {
+        var low = Math.Round(min);
+        var high = Math.Round(max);
+        return low == high
+            ? low.ToString("0", CultureInfo.InvariantCulture)
+            : $"{low.ToString("0", CultureInfo.InvariantCulture)}–{high.ToString("0", CultureInfo.InvariantCulture)}";
+    }
+
+    private static string Grams(decimal grams) => $"~{Math.Round(grams).ToString("0", CultureInfo.InvariantCulture)} g";
+
+    // The model returns 0.0-1.0; spelled out so it is not just a number without meaning.
+    private static string ConfidenceLabel(decimal score)
+    {
+        var percent = (int)Math.Round(Math.Clamp(score, 0, 1) * 100);
+        var level = score switch
+        {
+            >= 0.85m => "high",
+            >= 0.6m => "medium",
+            _ => "low"
+        };
+        return $"{level} confidence ({percent}%)";
+    }
+
+    // Client copy of the AiChat AnalyzedImageStructuredResponse (it is not in Shared.Contracts).
+    private sealed record AnalyzedImage
+    {
+        public Guid SessionId { get; init; }
+        public Guid? CorrectionId { get; init; }
+        public string FoodName { get; init; } = string.Empty;
+        public List<DetectedFood> DetectedFoods { get; init; } = [];
+        public decimal TotalMinEstimatedCalories { get; init; }
+        public decimal TotalMaxEstimatedCalories { get; init; }
+        public decimal TotalMinEstimatedProteins { get; init; }
+        public decimal TotalMaxEstimatedProteins { get; init; }
+        public decimal TotalMinEstimatedCarbohydrates { get; init; }
+        public decimal TotalMaxEstimatedCarbohydrates { get; init; }
+        public decimal TotalMinEstimatedFats { get; init; }
+        public decimal TotalMaxEstimatedFats { get; init; }
+        public decimal TotalConfidenceScore { get; init; }
+        public decimal TotalQuantityInGrams { get; init; }
+    }
+
+    private sealed record DetectedFood
+    {
+        public string FoodName { get; init; } = string.Empty;
+        public decimal QuantityInGrams { get; init; }
+        public decimal ConfidenceScore { get; init; }
+        public decimal MinEstimatedCalories { get; init; }
+        public decimal MaxEstimatedCalories { get; init; }
+    }
 
 }

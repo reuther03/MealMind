@@ -1,34 +1,301 @@
 ﻿@page "/"
-@using MealMind.Client.Application.State
+@using MealMind.Client.Presentation.Pages.Progress
+@using MealMind.Client.Presentation.Pages.Training
+@using MealMind.Shared.Contracts.Dto.Nutrition
+@using MealMind.Shared.Contracts.Dto.Training
+@using MealMind.Shared.Contracts.Pagination
 @inject AuthState AuthState
+@inject IApiClient ApiClient
 @inject NavigationManager Navigation
 
-<div>
-    <h1>Welcome to MealMind!</h1>
-    @if (AuthState.IsAuthenticated)
-    {
-        <p>You are logged in as: <strong>@AuthState.CurrentUser?.Username</strong></p>
-        <p>Email: @AuthState.CurrentUser?.Email</p>
-        <p>Subscription: @AuthState.CurrentUser?.SubscriptionTier</p>
-        <div>
-            <p><a href="/ai-chat">Ai Chat</a></p>
-            <p><a href="/nutrition">Nutrition</a></p>
+<PageTitle>MealMind</PageTitle>
+
+<div class="home-page">
+    <div class="home-greeting">
+        <h1>Hi, @AuthState.CurrentUser?.Username 👋</h1>
+        <p class="text-muted">@DateTime.Now.ToString("dddd, MMMM d")</p>
+        @if (!string.IsNullOrEmpty(AuthState.CurrentUser?.SubscriptionTier))
+        {
+            <span class="tier-badge">@AuthState.CurrentUser.SubscriptionTier plan</span>
+        }
+    </div>
+
+    @* Today's calories *@
+    <section class="home-card" aria-labelledby="home-calories-title">
+        <div class="home-card-header">
+            <h2 id="home-calories-title" class="home-card-title">
+                <Icon Name="flame" Size="18"/> Today's calories
+            </h2>
+            <a href="/nutrition" class="home-card-link">Details <Icon Name="chevron-right" Size="14"/></a>
         </div>
-        <button @onclick="HandleLogout">Logout</button>
-    }
-    else
-    {
-        <p>Please log in to access your meal plans.</p>
-        <a href="/login">Go to Login Page</a>
-    }
+
+        @if (_dayLoading)
+        {
+            <LoadingState/>
+        }
+        else if (_dayMissing)
+        {
+            @* The backend pre-creates daily logs for a limited window; a missing day is not an error worth retrying. *@
+            <EmptyState IconName="calendar" Title="No daily log for today"
+                        Text="Today's log hasn't been created yet."/>
+        }
+        else if (_day is null)
+        {
+            <ErrorAlert Message="@(_dayError ?? "Failed to load today's calories.")" OnRetry="LoadDayAsync"/>
+        }
+        else
+        {
+            var remaining = _day.CaloriesGoal > 0 ? _day.CaloriesGoal - _day.TotalCalories : 0;
+            <div class="calories-body">
+                <CalorieRing Value="_day.TotalCalories" Max="_day.CaloriesGoal" Size="132"/>
+                <div class="calories-side">
+                    <div class="calories-remaining @(remaining < 0 ? "over" : null)">
+                        @if (remaining >= 0)
+                        {
+                            <strong>@((int)Math.Round(remaining))</strong>
+                            <span> kcal left</span>
+                        }
+                        else
+                        {
+                            <strong>@((int)Math.Round(-remaining))</strong>
+                            <span> kcal over</span>
+                        }
+                    </div>
+                    <div class="macro-list">
+                        <div class="macro-line"><span>Protein</span><strong>@((int)Math.Round(_day.TotalProteins)) g</strong></div>
+                        <div class="macro-line"><span>Carbs</span><strong>@((int)Math.Round(_day.TotalCarbohydrates)) g</strong></div>
+                        <div class="macro-line"><span>Fats</span><strong>@((int)Math.Round(_day.TotalFats)) g</strong></div>
+                    </div>
+                </div>
+            </div>
+        }
+    </section>
+
+    @* Today's workout *@
+    <section class="home-card" aria-labelledby="home-training-title">
+        <div class="home-card-header">
+            <h2 id="home-training-title" class="home-card-title">
+                <Icon Name="dumbbell" Size="18"/> Today's workout
+            </h2>
+            <a href="/training" class="home-card-link">All plans <Icon Name="chevron-right" Size="14"/></a>
+        </div>
+
+        @if (_trainingLoading)
+        {
+            <LoadingState/>
+        }
+        else if (_trainingError is not null)
+        {
+            <ErrorAlert Message="@_trainingError" OnRetry="LoadTrainingAsync"/>
+        }
+        else if (_todayPlan is not null)
+        {
+            var inProgress = _todayPlan.Sessions
+                .Where(s => TrainingUi.StatusOf(s) == SessionStatus.InProgress)
+                .MaxBy(s => s.StartedAt);
+            var templates = _todayPlan.Sessions
+                .Where(s => TrainingUi.StatusOf(s) == SessionStatus.Template)
+                .OrderBy(s => s.Name)
+                .ToList();
+            var lastDone = _todayPlan.Sessions.Where(s => s.EndedAt is not null).MaxBy(s => s.EndedAt);
+
+            <a href="@TrainingUi.PlanUrl(_todayPlan.Id)" class="today-plan-name">@_todayPlan.Name</a>
+            <p class="text-muted text-sm today-plan-meta">
+                Last time: @TrainingUi.RelativeDay(lastDone?.EndedAt)
+                @if (_otherPlansToday > 0)
+                {
+                    <span> · +@_otherPlansToday more today</span>
+                }
+            </p>
+
+            <ErrorAlert Message="@_startError" OnDismiss="() => _startError = null"/>
+
+            @if (inProgress is not null)
+            {
+                <a href="@TrainingUi.SessionUrl(_todayPlan.Id, inProgress.Id)" class="btn btn-primary btn-block">
+                    <Icon Name="play" Size="16"/>
+                    <span>Continue @inProgress.Name</span>
+                </a>
+            }
+            else if (templates.Count == 0)
+            {
+                <a href="@TrainingUi.PlanUrl(_todayPlan.Id)" class="btn btn-secondary btn-block">
+                    <Icon Name="plus" Size="16"/>
+                    <span>Add a workout to this plan</span>
+                </a>
+            }
+            else
+            {
+                @foreach (var template in templates)
+                {
+                    <div class="today-workout">
+                        <div class="today-workout-text">
+                            <span class="today-workout-name">@template.Name</span>
+                            <span class="today-workout-exercises">
+                                @(template.ExerciseNames.Count == 0 ? "No exercises yet" : string.Join(" · ", template.ExerciseNames))
+                            </span>
+                        </div>
+                        <button type="button" class="btn btn-primary btn-sm"
+                                disabled="@(_isStarting || template.ExerciseNames.Count == 0)"
+                                @onclick="() => StartWorkoutAsync(template.Id)">
+                            <Icon Name="play" Size="14"/>
+                            <span>Start</span>
+                        </button>
+                    </div>
+                }
+            }
+        }
+        else if (_nextPlan is not null)
+        {
+            <div class="rest-day">
+                <span class="rest-day-title">Rest day 💤</span>
+                <span class="text-muted text-sm">Next: @_nextPlan.Name on @_nextPlan.PlannedOn</span>
+            </div>
+        }
+        else
+        {
+            <EmptyState IconName="dumbbell" Title="No training plans yet">
+                <a href="/training" class="btn btn-secondary btn-sm">Create a plan</a>
+            </EmptyState>
+        }
+    </section>
+
+    <WeightTile/>
+
+    @* Quick actions *@
+    <div class="quick-actions">
+        <a href="/nutrition" class="quick-action">
+            <span class="quick-action-icon"><Icon Name="utensils" Size="20"/></span>
+            <span>Log a meal</span>
+        </a>
+        <a href="/ai-chat/image-analyze?returnUrl=%2F" class="quick-action">
+            <span class="quick-action-icon"><Icon Name="camera" Size="20"/></span>
+            <span>Snap a meal</span>
+        </a>
+        <a href="/training" class="quick-action">
+            <span class="quick-action-icon"><Icon Name="calendar" Size="20"/></span>
+            <span>Plans</span>
+        </a>
+        <a href="/ai-chat/new" class="quick-action">
+            <span class="quick-action-icon"><Icon Name="message-circle" Size="20"/></span>
+            <span>Ask AI</span>
+        </a>
+    </div>
 </div>
 
 @code {
 
-    private async Task HandleLogout()
+    private DailyLogDto? _day;
+    private bool _dayLoading = true;
+    private bool _dayMissing;
+    private string? _dayError;
+
+    private TrainingPlanDetailsDto? _todayPlan;
+    private TrainingPlanDto? _nextPlan;
+    private int _otherPlansToday;
+    private bool _trainingLoading = true;
+    private string? _trainingError;
+
+    private bool _isStarting;
+    private string? _startError;
+
+    protected override async Task OnInitializedAsync()
     {
-        await AuthState.LogoutAsync();
-        Navigation.NavigateTo("/", forceLoad: true);
+        // Both cards load independently, so one failing doesn't hide the other.
+        await Task.WhenAll(LoadDayAsync(), LoadTrainingAsync());
+    }
+
+    private async Task LoadDayAsync()
+    {
+        _dayLoading = true;
+        _dayMissing = false;
+        _dayError = null;
+
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var response = await ApiClient.GetAsync<DailyLogDto>(
+            $"{IApiClient.NutritionModulePrefix}/dailylog?date={today:yyyy-MM-dd}");
+
+        if (response is { IsSuccess: true, Value: not null })
+            _day = response.Value;
+        // Backend answers "Daily log not found for the specified date." (as a 400) when the day doesn't exist.
+        else if (response.Message?.Contains("not found", StringComparison.OrdinalIgnoreCase) == true)
+            _dayMissing = true;
+        else
+            _dayError = response.Message ?? "Failed to load today's calories.";
+
+        _dayLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadTrainingAsync()
+    {
+        _trainingLoading = true;
+        _trainingError = null;
+        _todayPlan = null;
+        _nextPlan = null;
+        _otherPlansToday = 0;
+
+        var plansResponse = await ApiClient.GetAsync<PaginatedList<TrainingPlanDto>>(
+            $"{TrainingUi.Api}/training-plans?page=1&pageSize=50");
+
+        if (plansResponse is not { IsSuccess: true, Value: not null })
+        {
+            _trainingError = plansResponse.Message ?? "Failed to load training plans.";
+            _trainingLoading = false;
+            StateHasChanged();
+            return;
+        }
+
+        var plans = plansResponse.Value.Items.Where(p => p.IsActive).ToList();
+        var todayPlans = plans.Where(p => p.PlannedOn == TrainingUi.Today).OrderBy(p => p.Name).ToList();
+
+        if (todayPlans.Count > 0)
+        {
+            _otherPlansToday = todayPlans.Count - 1;
+
+            var details = await ApiClient.GetAsync<TrainingPlanDetailsDto>(
+                $"{TrainingUi.Api}/training-plans/{todayPlans[0].Id}");
+
+            if (details is { IsSuccess: true, Value: not null })
+                _todayPlan = details.Value;
+            else
+                _trainingError = details.Message ?? "Failed to load today's plan.";
+        }
+        else
+        {
+            // Closest upcoming day that has a plan.
+            _nextPlan = Enumerable.Range(1, 6)
+                .Select(offset => (DayOfWeek)(((int)TrainingUi.Today + offset) % 7))
+                .Select(day => plans.Where(p => p.PlannedOn == day).OrderBy(p => p.Name).FirstOrDefault())
+                .FirstOrDefault(p => p is not null);
+        }
+
+        _trainingLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task StartWorkoutAsync(Guid templateId)
+    {
+        if (_isStarting || _todayPlan is null)
+            return;
+
+        _isStarting = true;
+        _startError = null;
+
+        var result = await TrainingUi.StartSessionAsync(ApiClient, _todayPlan.Id, templateId);
+        _isStarting = false;
+
+        if (result.IsSuccess)
+        {
+            Navigation.NavigateTo(TrainingUi.SessionUrl(_todayPlan.Id, result.Value));
+            return;
+        }
+
+        // The start may have succeeded even if opening the new session failed - show the real state,
+        // so a second click doesn't clone another session.
+        var error = result.Message;
+        await LoadTrainingAsync();
+        _startError = error;
     }
 
 }

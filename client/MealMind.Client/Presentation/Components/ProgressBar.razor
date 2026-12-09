@@ -1,0 +1,39 @@
+@using System.Globalization
+<div class="progress-track" role="progressbar" aria-label="@AriaLabel"
+     aria-valuenow="@ClampedPercentInt" aria-valuemin="0" aria-valuemax="100">
+    <div class="progress-fill"
+         style="width: @ClampedWidthCss%; background-color: @ResolvedColor;"></div>
+</div>
+
+@code {
+
+    [Parameter]
+    public decimal Value { get; set; }
+
+    [Parameter]
+    public decimal Max { get; set; }
+
+    /// <summary>When true, turns green up to 95%, amber at 96-100%, and red above 100%.</summary>
+    [Parameter]
+    public bool StatusByOverflow { get; set; }
+
+    [Parameter]
+    public string? Color { get; set; }
+
+    [Parameter]
+    public string AriaLabel { get; set; } = "Progress";
+
+    private decimal Percent => Max <= 0 ? 0 : Value * 100m / Max;
+
+    private int ClampedPercentInt => (int)Math.Round(Math.Clamp(Percent, 0m, 100m));
+
+    private string ClampedWidthCss =>
+        Math.Clamp(Percent, 0m, 100m).ToString("0.#", CultureInfo.InvariantCulture);
+
+    private string ResolvedColor =>
+        !string.IsNullOrEmpty(Color) ? Color :
+        !StatusByOverflow ? "var(--accent)" :
+        Percent > 100 ? "var(--error)" :
+        Percent > 95 ? "var(--warning)" : "var(--success)";
+
+}

@@ -24,7 +24,8 @@ public class CacheService : ICacheService
     {
         var valueAsString = System.Text.Json.JsonSerializer.Serialize(value);
 
-        await _redisDatabase.Database.StringSetAsync(key, valueAsString, (Expiration)expiration);
+        await _redisDatabase.Database.StringSetAsync(key, valueAsString,
+            expiration ?? Expiration.Default);
     }
 
     public Task GetOrSetAsync<T>(string key, Func<Task<T>> valueFactory, TimeSpan? expiration = null)

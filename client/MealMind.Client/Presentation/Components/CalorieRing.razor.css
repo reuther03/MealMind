@@ -1,0 +1,45 @@
+.ring {
+    position: relative;
+    flex-shrink: 0;
+}
+
+.ring-track,
+.ring-fill {
+    fill: none;
+    stroke-width: 9;
+}
+
+.ring-track {
+    stroke: var(--bg-hover);
+}
+
+.ring-fill {
+    stroke: var(--accent);
+    stroke-linecap: round;
+    transition: stroke-dasharray 0.4s ease;
+}
+
+.ring-fill.over {
+    stroke: var(--error);
+}
+
+.ring-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+.ring-value {
+    font-size: var(--text-2xl);
+    font-weight: var(--font-bold);
+    color: var(--text-primary);
+    line-height: 1.1;
+}
+
+.ring-label {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+}

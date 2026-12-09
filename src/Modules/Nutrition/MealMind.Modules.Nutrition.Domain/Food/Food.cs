@@ -36,9 +36,9 @@ public class Food : AggregateRoot<FoodId>
     }
 
     public static Food Create(Name name, NutritionPer100G nutritionPer100G, FoodDataSource foodDataSource, bool isPrivate, UserId? createdBy,
-        string? barcode = null, string? imageUrl = null, string? brand = null)
+        string? barcode = null, string? imageUrl = null, string? brand = null, FoodId? id = null)
     {
-        var food = new Food(FoodId.New(), name, nutritionPer100G, foodDataSource, isPrivate)
+        var food = new Food(id ?? FoodId.New(), name, nutritionPer100G, foodDataSource, isPrivate)
         {
             Barcode = barcode,
             ImageUrl = imageUrl,

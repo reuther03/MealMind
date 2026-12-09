@@ -1,29 +1,25 @@
-@page "/ai-chat/"
-@using MealMind.Client.Infrastructure.Abstractions
+@page "/ai-chat"
 @using MealMind.Shared.Contracts.Dto.AiChat
 @using MealMind.Shared.Contracts.Pagination
 @inject IApiClient ApiClient
 
-<div class="chat-home">
-    <div class="chat-header">
-        <h1>AI Chat</h1>
-        <p class="text-muted">Your nutrition assistant</p>
-    </div>
+<PageTitle>AI Chat · MealMind</PageTitle>
 
-    <a href="/ai-chat/new" class="btn btn-primary btn-block btn-lg mb-6">
-        + Start New Chat
+<div class="chat-home">
+    <PageHeader Title="AI Chat" Subtitle="Your nutrition assistant"/>
+
+    <a href="/ai-chat/new" class="btn btn-primary btn-block btn-lg mb-4">
+        <Icon Name="plus" Size="18"/>
+        <span>Start New Chat</span>
     </a>
 
     @if (_isLoading)
     {
-        <div class="loading-state">
-            <span class="loading"></span>
-            <span class="text-muted">Loading conversations...</span>
-        </div>
+        <LoadingState Text="Loading conversations..."/>
     }
     else if (_errorMessage is not null)
     {
-        <div class="alert alert-error">@_errorMessage</div>
+        <ErrorAlert Message="@_errorMessage" OnRetry="LoadConversations"/>
     }
     else if (_conversations is not null)
     {
@@ -32,10 +28,9 @@
 
             @if (_conversations.Items.Count == 0)
             {
-                <div class="empty-state">
-                    <p class="text-muted">No conversations yet.</p>
-                    <p class="text-muted text-sm">Start a new chat to get nutrition advice!</p>
-                </div>
+                <EmptyState IconName="message-circle"
+                            Title="No conversations yet"
+                            Text="Start a new chat to get nutrition advice."/>
             }
             else
             {
@@ -54,15 +49,18 @@
                 @if (_conversations.TotalPages > 1)
                 {
                     <div class="pagination">
-                        <button class="btn btn-ghost btn-sm" @onclick="PreviousPage"
+                        <button type="button" class="btn btn-ghost btn-sm" @onclick="PreviousPage"
                                 disabled="@(!_conversations.HasPrevious)">
-                            Previous
+                            <Icon Name="chevron-left" Size="16"/>
+                            <span>Previous</span>
                         </button>
                         <span class="pagination-info text-muted text-sm">
                             @_conversations.Page / @_conversations.TotalPages
                         </span>
-                        <button class="btn btn-ghost btn-sm" @onclick="NextPage" disabled="@(!_conversations.HasNext)">
-                            Next
+                        <button type="button" class="btn btn-ghost btn-sm" @onclick="NextPage"
+                                disabled="@(!_conversations.HasNext)">
+                            <span>Next</span>
+                            <Icon Name="chevron-right" Size="16"/>
                         </button>
                     </div>
                 }
@@ -72,7 +70,8 @@
 
     <div class="quick-links">
         <a href="/ai-chat/image-analyze" class="btn btn-secondary btn-block">
-            Analyze Food Image
+            <Icon Name="camera" Size="18"/>
+            <span>Analyze Food Image</span>
         </a>
     </div>
 </div>
@@ -95,8 +94,8 @@
 
         try
         {
-            var response = await ApiClient.GetAsync<PaginatedList<ConversationDto>>
-                ($"{IApiClient.AiChatModulePrefix}/get-conversations?page={_currentPage}");
+            var response = await ApiClient.GetAsync<PaginatedList<ConversationDto>>(
+                $"{IApiClient.AiChatModulePrefix}/get-conversations?page={_currentPage}");
 
             if (response.IsSuccess)
             {
@@ -104,12 +103,8 @@
             }
             else
             {
-                _errorMessage = response.Message ?? "Failed to load conversations";
+                _errorMessage = response.Message ?? "Failed to load conversations.";
             }
-        }
-        catch (Exception e)
-        {
-            _errorMessage = $"Error: {e.Message}";
         }
         finally
         {
@@ -119,7 +114,7 @@
 
     private async Task PreviousPage()
     {
-        if (_currentPage > 1)
+        if (!_isLoading && _currentPage > 1)
         {
             _currentPage--;
             await LoadConversations();
@@ -128,8 +123,11 @@
 
     private async Task NextPage()
     {
-        _currentPage++;
-        await LoadConversations();
+        if (!_isLoading && _conversations?.HasNext == true)
+        {
+            _currentPage++;
+            await LoadConversations();
+        }
     }
 
 }

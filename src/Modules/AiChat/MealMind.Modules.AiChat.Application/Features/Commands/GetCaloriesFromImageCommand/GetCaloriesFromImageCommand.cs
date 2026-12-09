@@ -47,14 +47,20 @@ public record GetCaloriesFromImageCommand(
                 cancellationToken
             );
 
+            // SessionId is the FK of the Corrections relation: null for the first analysis (the session points to it),
+            // set by EF for corrections added via AddCorrection. Guid.Empty violated the FK and nothing was saved.
             var foodImageAnalyze = ImageAnalyze.Create(
-                Guid.Empty, response.FoodName, command.Prompt, null, response.ImageBytes,
+                null, response.FoodName, command.Prompt, null, response.ImageBytes,
                 response.TotalMinEstimatedCalories, response.TotalMaxEstimatedCalories,
                 response.TotalMinEstimatedProteins, response.TotalMaxEstimatedProteins,
                 response.TotalMinEstimatedCarbohydrates, response.TotalMaxEstimatedCarbohydrates,
                 response.TotalMinEstimatedFats, response.TotalMaxEstimatedFats,
                 response.TotalConfidenceScore, response.TotalQuantityInGrams
             );
+
+            // The client needs these ids to send a correction or to save the result to the daily log.
+            Guid sessionId;
+            Guid? correctionId = null;
 
             if (command.SessionId != null)
             {
@@ -63,15 +69,22 @@ public record GetCaloriesFromImageCommand(
                     return Result<AnalyzedImageStructuredResponse>.NotFound("Image analyze session not found.");
 
                 existingSession.AddCorrection(foodImageAnalyze);
+                sessionId = existingSession.Id.Value;
+                correctionId = foodImageAnalyze.Id;
             }
             else
             {
                 var session = ImageAnalyzeSession.Create(user.Id, foodImageAnalyze);
                 await _imageAnalyzeRepository.AddAsync(session, cancellationToken);
+                sessionId = session.Id.Value;
             }
 
-            await _unitOfWork.CommitAsync(cancellationToken);
-            return Result.Ok(response);
+            // Without this check the client would get ids of rows that were never stored, and the save would fail with 404.
+            var commit = await _unitOfWork.CommitAsync(cancellationToken);
+            if (!commit.IsSuccess)
+                return Result<AnalyzedImageStructuredResponse>.InternalServerError("Failed to store the analysis. Please try again.");
+
+            return Result.Ok(response with { SessionId = sessionId, CorrectionId = correctionId });
         }
     }
 }

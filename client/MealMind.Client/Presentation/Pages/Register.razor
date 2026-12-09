@@ -1,4 +1,5 @@
 @page "/register"
+@layout EmptyLayout
 @using System.ComponentModel.DataAnnotations
 @using System.Text.RegularExpressions
 @using MealMind.Client.Application.State
@@ -8,6 +9,8 @@
 @inject AuthState AuthState
 @inject IApiClient ApiClient
 @inject NavigationManager Navigation
+
+<PageTitle>Sign up · MealMind</PageTitle>
 
 <div class="register-page">
     <div class="register-header">
@@ -24,21 +27,23 @@
                 <h3 class="section-title">Account</h3>
 
                 <div class="form-group">
-                    <label class="form-label">Username</label>
-                    <InputText @bind-Value="_model.Username" class="input" placeholder="Choose a username"/>
+                    <label class="form-label" for="reg-username">Username</label>
+                    <InputText id="reg-username" @bind-Value="_model.Username" class="input"
+                               placeholder="Choose a username" autocomplete="username"/>
                     <ValidationMessage For="@(() => _model.Username)"/>
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label">Email</label>
-                    <InputText @bind-Value="_model.Email" class="input" placeholder="your@email.com"/>
+                    <label class="form-label" for="reg-email">Email</label>
+                    <InputText id="reg-email" type="email" @bind-Value="_model.Email" class="input"
+                               placeholder="your@email.com" autocomplete="email"/>
                     <ValidationMessage For="@(() => _model.Email)"/>
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label">Password</label>
-                    <InputText @bind-Value="_model.Password" type="password" class="input"
-                               placeholder="Create a password"/>
+                    <label class="form-label" for="reg-password">Password</label>
+                    <InputText id="reg-password" @bind-Value="_model.Password" type="password" class="input"
+                               placeholder="Create a password" autocomplete="new-password"/>
                     <ValidationMessage For="@(() => _model.Password)"/>
                 </div>
             </div>
@@ -51,8 +56,8 @@
 
                 <div class="form-row">
                     <div class="form-group">
-                        <label class="form-label">Gender</label>
-                        <InputSelect @bind-Value="_model.Gender" class="input select">
+                        <label class="form-label" for="reg-gender">Gender</label>
+                        <InputSelect id="reg-gender" @bind-Value="_model.Gender" class="input select">
                             @foreach (var gender in Enum.GetValues(typeof(Gender)))
                             {
                                 <option value="@gender">@gender</option>
@@ -61,33 +66,34 @@
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label">Date of Birth</label>
-                        <InputDate @bind-Value="_model.DateOfBirth" class="input"/>
+                        <label class="form-label" for="reg-dob">Date of Birth</label>
+                        <InputDate id="reg-dob" @bind-Value="_model.DateOfBirth" class="input"/>
                     </div>
                 </div>
 
                 <div class="form-row">
                     <div class="form-group">
-                        <label class="form-label">Weight (kg)</label>
-                        <InputNumber @bind-Value="_model.Weight" class="input" placeholder="75"/>
+                        <label class="form-label" for="reg-weight">Weight (kg)</label>
+                        <InputNumber id="reg-weight" @bind-Value="_model.Weight" class="input" placeholder="75"/>
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label">Height (cm)</label>
-                        <InputNumber @bind-Value="_model.Height" class="input" placeholder="180"/>
+                        <label class="form-label" for="reg-height">Height (cm)</label>
+                        <InputNumber id="reg-height" @bind-Value="_model.Height" class="input" placeholder="180"/>
                     </div>
                 </div>
 
 
                 <div class="form-row">
                     <div class="form-group">
-                        <label class="form-label">Target Weight (kg)</label>
-                        <InputNumber @bind-Value="_model.WeightTarget" class="input" placeholder="70"/>
+                        <label class="form-label" for="reg-weight-target">Target Weight (kg)</label>
+                        <InputNumber id="reg-weight-target" @bind-Value="_model.WeightTarget" class="input"
+                                     placeholder="70"/>
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label">Activity Level</label>
-                        <InputSelect @bind-Value="_model.ActivityLevel" class="input select">
+                        <label class="form-label" for="reg-activity">Activity Level</label>
+                        <InputSelect id="reg-activity" @bind-Value="_model.ActivityLevel" class="input select">
                             @foreach (var activity in Enum.GetValues(typeof(ActivityLevel)))
                             {
                                 <option value="@activity">@activity</option>
@@ -119,28 +125,34 @@
                             var isSelected = plan.ActiveDays.Contains((int)day);
                             var isUsedByOther = IsDayUsedByOtherPlan(index, (int)day);
 
-                            <div class="day-card @(isSelected ? "selected" : "") @(isUsedByOther ? "disabled" : "")"
-                                 @onclick="() => ToggleActiveDay(index, (int)day, !isSelected)">
+                            <button type="button"
+                                    class="day-card @(isSelected ? "selected" : "") @(isUsedByOther ? "disabled" : "")"
+                                    aria-pressed="@(isSelected ? "true" : "false")"
+                                    aria-label="@day"
+                                    disabled="@isUsedByOther"
+                                    @onclick="() => ToggleActiveDay(index, (int)day, !isSelected)">
                                 <span class="day-name">@day.ToString().Substring(0, 3)</span>
-                                <span class="day-check">✓</span>
-                            </div>
+                                <span class="day-check" aria-hidden="true">✓</span>
+                            </button>
                         }
                     </div>
                     <div class="form-row">
                         <div class="form-group">
-                            <label class="form-label">Daily Calories</label>
-                            <InputNumber @bind-Value="plan.Calories" class="input" placeholder="2000"/>
+                            <label class="form-label" for="@($"plan-{index}-calories")">Daily Calories</label>
+                            <InputNumber id="@($"plan-{index}-calories")" @bind-Value="plan.Calories" class="input"
+                                         placeholder="2000"/>
                         </div>
                     </div>
                     <div class="form-row">
                         <div class="form-group">
-                            <label class="form-label">Water Intake (ml)</label>
-                            <InputNumber @bind-Value="plan.WaterIntake" class="input" placeholder="2500"/>
+                            <label class="form-label" for="@($"plan-{index}-water")">Water Intake (L)</label>
+                            <InputNumber id="@($"plan-{index}-water")" @bind-Value="plan.WaterIntake" class="input"
+                                         step="0.1" min="0" max="20" placeholder="2.5"/>
                         </div>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Macros Mode</label>
-                        <InputSelect @bind-Value="plan.UseGrams" class="input select">
+                        <label class="form-label" for="@($"plan-{index}-mode")">Macros Mode</label>
+                        <InputSelect id="@($"plan-{index}-mode")" @bind-Value="plan.UseGrams" class="input select">
                             <option value="true">Grams</option>
                             <option value="false">Percentage</option>
                         </InputSelect>
@@ -150,42 +162,51 @@
                     {
                         <div class="form-row-3">
                             <div class="form-group">
-                                <label class="form-label">Protein (g)</label>
-                                <InputNumber @bind-Value="plan.NutritionInGramsPayload.ProteinInGrams" class="input"
+                                <label class="form-label" for="@($"plan-{index}-protein-g")">Protein (g)</label>
+                                <InputNumber id="@($"plan-{index}-protein-g")"
+                                             @bind-Value="plan.NutritionInGramsPayload.ProteinInGrams" class="input"
                                              placeholder="150"/>
                             </div>
 
                             <div class="form-group">
-                                <label class="form-label">Carbs (g)</label>
-                                <InputNumber @bind-Value="plan.NutritionInGramsPayload.CarbohydratesInGrams" class="input"
+                                <label class="form-label" for="@($"plan-{index}-carbs-g")">Carbs (g)</label>
+                                <InputNumber id="@($"plan-{index}-carbs-g")"
+                                             @bind-Value="plan.NutritionInGramsPayload.CarbohydratesInGrams" class="input"
                                              placeholder="200"/>
                             </div>
 
                             <div class="form-group">
-                                <label class="form-label">Fats (g)</label>
-                                <InputNumber @bind-Value="plan.NutritionInGramsPayload.FatsInGrams" class="input"
+                                <label class="form-label" for="@($"plan-{index}-fats-g")">Fats (g)</label>
+                                <InputNumber id="@($"plan-{index}-fats-g")"
+                                             @bind-Value="plan.NutritionInGramsPayload.FatsInGrams" class="input"
                                              placeholder="65"/>
                             </div>
                         </div>
+                        <p class="text-muted text-sm">
+                            Macros = @((int)Math.Round(MacroCalories(plan))) kcal (must be within ±@MacroCalorieMargin of daily calories)
+                        </p>
                     }
                     else
                     {
                         <div class="form-row-3">
                             <div class="form-group">
-                                <label class="form-label">Protein (%)</label>
-                                <InputNumber @bind-Value="plan.NutritionInPercentPayload.ProteinInPercent" class="input"
+                                <label class="form-label" for="@($"plan-{index}-protein-p")">Protein (%)</label>
+                                <InputNumber id="@($"plan-{index}-protein-p")"
+                                             @bind-Value="plan.NutritionInPercentPayload.ProteinInPercent" class="input"
                                              placeholder="30"/>
                             </div>
 
                             <div class="form-group">
-                                <label class="form-label">Carbs (%)</label>
-                                <InputNumber @bind-Value="plan.NutritionInPercentPayload.CarbohydratesInPercent" class="input"
+                                <label class="form-label" for="@($"plan-{index}-carbs-p")">Carbs (%)</label>
+                                <InputNumber id="@($"plan-{index}-carbs-p")"
+                                             @bind-Value="plan.NutritionInPercentPayload.CarbohydratesInPercent" class="input"
                                              placeholder="40"/>
                             </div>
 
                             <div class="form-group">
-                                <label class="form-label">Fats (%)</label>
-                                <InputNumber @bind-Value="plan.NutritionInPercentPayload.FatsInPercent" class="input"
+                                <label class="form-label" for="@($"plan-{index}-fats-p")">Fats (%)</label>
+                                <InputNumber id="@($"plan-{index}-fats-p")"
+                                             @bind-Value="plan.NutritionInPercentPayload.FatsInPercent" class="input"
                                              placeholder="30"/>
                             </div>
                         </div>
@@ -217,14 +238,11 @@
                 </div>
             }
 
-            @if (_errorMessage is not null)
-            {
-                <div class="alert alert-error">@_errorMessage</div>
-            }
+            <ErrorAlert Message="@_errorMessage"/>
 
             <div class="form-navigation">
                 <button type="button" class="btn btn-secondary" @onclick="PreviousStep">Previous</button>
-                @if (GetRemainingDaysCount() == 0 && planValidationError is null)
+                @if (CanSubmit)
                 {
                     <button type="submit" class="btn btn-primary" disabled="@_isLoading">
                         @if (_isLoading)
@@ -272,10 +290,29 @@
     private string? _errorMessage;
     private int _currentStep = 1;
     private static readonly Regex EmailRegex = new(@"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-z]{2,}$", RegexOptions.Compiled);
-    private static readonly Regex PasswordRegex = new(@"^(?=.*\d)(?=.*\W)(?!.*\s).{6,}$", RegexOptions.Compiled);
+    private static readonly Regex PasswordRegex = new(@"^(?=.*\d)(?=.*\W)(?!.*\s).{8,100}$", RegexOptions.Compiled);
+
+    // Mirrors the backend rules (NutritionTarget.CreateFromGrams, NutritionTargetPayloadValidator),
+    // so an invalid plan is rejected here instead of breaking account setup after sign-up.
+    private const decimal MacroCalorieMargin = 12m;
+    private const int MaxCalories = 10000;
+    private const decimal MaxWaterIntakeLiters = 20m;
+
+    private bool CanSubmit =>
+        _currentStep == 3 && GetRemainingDaysCount() == 0 && GetPlanValidationError() is null;
+
+    protected override void OnInitialized()
+    {
+        if (AuthState.IsAuthenticated)
+            Navigation.NavigateTo("", replace: true);
+    }
 
     private async Task HandleRegister()
     {
+        // Enter in any input submits the EditForm - only allow it once the last step is complete.
+        if (_isLoading || !CanSubmit)
+            return;
+
         _isLoading = true;
         _errorMessage = null;
 
@@ -315,20 +352,10 @@
                 }).ToList()
             });
 
-            if (result is
-                {
-                    IsSuccess: false
-                })
-                _errorMessage = result.Message;
-
-            else
-            {
+            if (result.IsSuccess)
                 Navigation.NavigateTo("/login");
-            }
-        }
-        catch (Exception ex)
-        {
-            _errorMessage = $"Error: {ex.Message}";
+            else
+                _errorMessage = string.IsNullOrWhiteSpace(result.Message) ? "Registration failed." : result.Message;
         }
         finally
         {
@@ -350,12 +377,16 @@
 
     private string? GetStepValidationError() => _currentStep switch
     {
-        1 => string.IsNullOrWhiteSpace(_model.Username) || _model.Username.Length < 3 ? "Username is required" :
+        1 => string.IsNullOrWhiteSpace(_model.Username) || _model.Username.Length < 3 ? "Username is required (min. 3 characters)" :
             string.IsNullOrWhiteSpace(_model.Email) || !EmailRegex.IsMatch(_model.Email) ? "Valid email is required" :
-            string.IsNullOrWhiteSpace(_model.Password) || !PasswordRegex.IsMatch(_model.Password) ? "Password is required" : null,
-        2 => _model.Weight <= 0 ? "Weight is required" :
-            _model.Height <= 0 ? "Height is required" :
-            _model.WeightTarget <= 0 ? "Target weight is required" : null,
+            string.IsNullOrWhiteSpace(_model.Password) || !PasswordRegex.IsMatch(_model.Password)
+                ? "Password needs at least 8 characters, a digit and a special character" : null,
+        2 => _model.DateOfBirth >= DateOnly.FromDateTime(DateTime.Now) ||
+             _model.DateOfBirth <= DateOnly.FromDateTime(DateTime.Now).AddYears(-130)
+                ? "Enter a valid date of birth" :
+            _model.Weight is <= 0 or > 500 ? "Enter a weight between 1 and 500 kg" :
+            _model.Height is <= 0 or > 300 ? "Enter a height between 1 and 300 cm" :
+            _model.WeightTarget is <= 0 or > 500 ? "Enter a target weight between 1 and 500 kg" : null,
         _ => null
     };
 
@@ -417,34 +448,46 @@
             if (plan.Calories <= 0)
                 return $"Plan {planNum}: Enter calories";
 
+            if (plan.Calories > MaxCalories)
+                return $"Plan {planNum}: Calories cannot exceed {MaxCalories}";
+
+            if (plan.WaterIntake is < 0 or > MaxWaterIntakeLiters)
+                return $"Plan {planNum}: Water intake must be between 0 and {MaxWaterIntakeLiters} L";
+
             if (plan.UseGrams)
             {
-                if (plan.NutritionInGramsPayload.ProteinInGrams <= 0)
-                    return $"Plan {planNum}: Enter protein (g)";
-                if (plan.NutritionInGramsPayload.CarbohydratesInGrams <= 0)
-                    return $"Plan {planNum}: Enter carbs (g)";
-                if (plan.NutritionInGramsPayload.FatsInGrams <= 0)
-                    return $"Plan {planNum}: Enter fats (g)";
+                // 0 g of a macro is allowed (backend: >= 0); empty plans are caught by the kcal check below.
+                if (plan.NutritionInGramsPayload.ProteinInGrams < 0 ||
+                    plan.NutritionInGramsPayload.CarbohydratesInGrams < 0 ||
+                    plan.NutritionInGramsPayload.FatsInGrams < 0)
+                    return $"Plan {planNum}: Macros cannot be negative";
+
+                var macroCalories = MacroCalories(plan);
+                if (Math.Abs(macroCalories - plan.Calories) > MacroCalorieMargin)
+                    return $"Plan {planNum}: Macros add up to {macroCalories:0} kcal, but daily calories are {plan.Calories}";
             }
             else
             {
-                if (plan.NutritionInPercentPayload.ProteinInPercent <= 0)
-                    return $"Plan {planNum}: Enter protein %";
-                if (plan.NutritionInPercentPayload.CarbohydratesInPercent <= 0)
-                    return $"Plan {planNum}: Enter carbs %";
-                if (plan.NutritionInPercentPayload.FatsInPercent <= 0)
-                    return $"Plan {planNum}: Enter fats %";
+                if (plan.NutritionInPercentPayload.ProteinInPercent is < 0 or > 100 ||
+                    plan.NutritionInPercentPayload.CarbohydratesInPercent is < 0 or > 100 ||
+                    plan.NutritionInPercentPayload.FatsInPercent is < 0 or > 100)
+                    return $"Plan {planNum}: Each macro must be between 0% and 100%";
 
                 var total = plan.NutritionInPercentPayload.ProteinInPercent +
                     plan.NutritionInPercentPayload.CarbohydratesInPercent +
                     plan.NutritionInPercentPayload.FatsInPercent;
-                if (Math.Abs(total - 100) > 1)
-                    return $"Plan {planNum}: Percentages must sum to 100%";
+                if (total != 100)
+                    return $"Plan {planNum}: Percentages must sum to 100% (currently {total:0.##}%)";
             }
         }
 
         return null;
     }
+
+    private static decimal MacroCalories(NutritionTargetModel plan)
+        => plan.NutritionInGramsPayload.ProteinInGrams * 4 +
+           plan.NutritionInGramsPayload.CarbohydratesInGrams * 4 +
+           plan.NutritionInGramsPayload.FatsInGrams * 9;
 
     private bool IsDayUsedByOtherPlan(int index, int day)
     {
@@ -463,8 +506,8 @@
 
         [Required(ErrorMessage = "Password is required")]
         [DataType(DataType.Password)]
-        [RegularExpression(@"^(?=.*\d)(?=.*\W)(?!.*\s).{6,}$",
-            ErrorMessage = "Password must be at least 6 characters long and include at least one digit and one special character")]
+        [RegularExpression(@"^(?=.*\d)(?=.*\W)(?!.*\s).{8,100}$",
+            ErrorMessage = "Password must be 8-100 characters long and include at least one digit and one special character")]
         public string Password { get; set; } = "";
 
         [Required]
@@ -498,14 +541,12 @@
 
         public bool UseGrams { get; set; } = true;
 
-        [Range(0, double.MaxValue)]
         public NutritionInGramsPayload NutritionInGramsPayload { get; set; } = new();
 
-        [Range(0, 100)]
         public NutritionInPercentPayload NutritionInPercentPayload { get; set; } = new();
 
-        [Range(0, int.MaxValue)]
-        public int WaterIntake { get; set; }
+        /// <summary>Liters per day (backend accepts 0-20).</summary>
+        public decimal WaterIntake { get; set; }
 
         public List<int> ActiveDays { get; set; } = [];
     }

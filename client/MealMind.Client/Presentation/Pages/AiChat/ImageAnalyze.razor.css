@@ -1,0 +1,265 @@
+.image-analyze-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.image-analyze-page .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+/* Photo picker: the whole area is the label, so a tap anywhere opens the camera / file picker. */
+.photo-drop {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: 200px;
+    padding: var(--space-6) var(--space-4);
+    border: 1px dashed var(--border-hover);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    text-align: center;
+    cursor: pointer;
+    overflow: hidden;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.photo-drop:hover,
+.photo-drop:focus-within {
+    border-color: var(--accent);
+    background: var(--bg-hover);
+}
+
+.photo-drop.has-photo {
+    padding: 0;
+    border-style: solid;
+}
+
+.photo-drop img {
+    display: block;
+    width: 100%;
+    max-height: 320px;
+    object-fit: cover;
+}
+
+.photo-drop-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    border-radius: var(--radius-full);
+    background: var(--accent-subtle);
+    color: var(--accent);
+}
+
+.photo-drop-title {
+    font-weight: var(--font-semibold);
+}
+
+.photo-change {
+    position: absolute;
+    right: var(--space-2);
+    bottom: var(--space-2);
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-full);
+    background: rgba(0, 0, 0, 0.65);
+    color: var(--text-primary);
+    font-size: var(--text-xs);
+    font-weight: var(--font-medium);
+}
+
+/* Native input stays focusable (keyboard) but invisible - the label is the visual control. */
+::deep .photo-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.prompt-input {
+    resize: vertical;
+    min-height: 64px;
+    font-family: inherit;
+}
+
+.form-hint {
+    display: block;
+    margin-top: var(--space-1);
+    font-size: var(--text-xs);
+    color: var(--text-tertiary);
+}
+
+/* Result */
+.result-header {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+}
+
+.result-thumb {
+    width: 72px;
+    height: 72px;
+    flex-shrink: 0;
+    border-radius: var(--radius-md);
+    object-fit: cover;
+}
+
+.result-title {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.result-title h2 {
+    margin: 0;
+    font-size: var(--text-lg);
+    font-weight: var(--font-semibold);
+    overflow-wrap: anywhere;
+}
+
+.calorie-range {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+}
+
+.calorie-range-value {
+    font-size: var(--text-2xl);
+    font-weight: var(--font-bold);
+    font-variant-numeric: tabular-nums;
+}
+
+.calorie-range-unit {
+    color: var(--text-secondary);
+}
+
+.macro-ranges {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-2);
+}
+
+.macro-range {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+}
+
+.macro-range-label {
+    font-size: var(--text-xs);
+    color: var(--text-tertiary);
+}
+
+.macro-range-value {
+    font-size: var(--text-sm);
+    font-weight: var(--font-semibold);
+    font-variant-numeric: tabular-nums;
+}
+
+.section-title {
+    margin: 0;
+    font-size: var(--text-sm);
+    font-weight: var(--font-semibold);
+    color: var(--text-secondary);
+}
+
+.detected-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.detected-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.detected-item:last-child {
+    border-bottom: none;
+}
+
+.detected-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.detected-name {
+    font-weight: var(--font-medium);
+    overflow-wrap: anywhere;
+}
+
+.detected-kcal {
+    flex-shrink: 0;
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+}
+
+/* Estimate selector: each option shows what it would log. */
+.estimate-group .toggle-btn {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.estimate-name {
+    font-weight: var(--font-medium);
+}
+
+.estimate-kcal {
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
+}
+
+/* Saved */
+.saved-card {
+    align-items: center;
+    text-align: center;
+}
+
+.saved-card h2 {
+    margin: 0;
+    font-size: var(--text-lg);
+}
+
+.saved-card p {
+    margin: 0;
+}
+
+.saved-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-full);
+    background: var(--success-subtle);
+    color: var(--success);
+}
+
+.saved-icon.pending {
+    background: var(--accent-subtle);
+    color: var(--accent);
+}

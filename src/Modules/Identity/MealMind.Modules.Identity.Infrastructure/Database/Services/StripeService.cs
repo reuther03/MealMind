@@ -1,5 +1,6 @@
 ﻿using MealMind.Modules.Identity.Application.Abstractions.Services;
 using MealMind.Modules.Identity.Application.Options;
+using MealMind.Shared.Abstractions.Exception;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects.Enums;
 using Microsoft.Extensions.Options;
 using Stripe;
@@ -17,7 +18,7 @@ public class StripeService : IStripeService
         StripeConfiguration.ApiKey = _stripeOptions.SecretKey;
     }
 
-    public async Task<string> CreateCheckoutSessionAsync(Guid userId, SubscriptionTier subscriptionTier)
+    public async Task<string> CreateCheckoutSessionAsync(Guid userId, SubscriptionTier subscriptionTier, string email)
     {
         var amount = subscriptionTier switch
         {
@@ -51,8 +52,12 @@ public class StripeService : IStripeService
                 }
             ],
             Mode = "subscription",
-            SuccessUrl = "http://localhost:5000/identity-module/payment-success",
-            CancelUrl = "http://localhost:5000/identity-module/payment-cancel",
+            // Back to the client profile page - the tier itself is updated by the webhook, not by this redirect.
+            SuccessUrl = $"{ClientUrl}/profile?payment=success",
+            CancelUrl = $"{ClientUrl}/profile?payment=cancel",
+            // A new Stripe customer per checkout (not reusing the old one): the webhook handlers find the user by customer id
+            // only, so a late event of an old, canceled subscription must not match the new one.
+            CustomerEmail = email,
             Metadata = new Dictionary<string, string>
             {
                 { "userId", userId.ToString() },
@@ -69,8 +74,37 @@ public class StripeService : IStripeService
         };
 
         var service = new SessionService();
-        var session = await service.CreateAsync(options);
+        var session = await CallStripeAsync(() => service.CreateAsync(options));
 
         return session.Url;
+    }
+
+    public async Task<string> CreateBillingPortalSessionAsync(string stripeCustomerId)
+    {
+        // Requires the Customer Portal to be activated once in the Stripe dashboard (Settings > Billing > Customer portal).
+        var service = new Stripe.BillingPortal.SessionService();
+        var session = await CallStripeAsync(() => service.CreateAsync(new Stripe.BillingPortal.SessionCreateOptions
+        {
+            Customer = stripeCustomerId,
+            ReturnUrl = $"{ClientUrl}/profile"
+        }));
+
+        return session.Url;
+    }
+
+    private string ClientUrl => _stripeOptions.ClientUrl.TrimEnd('/');
+
+    // Stripe errors (e.g. customer portal not activated in the dashboard, unknown customer) become a 400 with Stripe's message
+    // instead of an unhandled 500 - DomainException is turned into BadRequest by the LoggingDecorator.
+    private static async Task<T> CallStripeAsync<T>(Func<Task<T>> call)
+    {
+        try
+        {
+            return await call();
+        }
+        catch (StripeException ex)
+        {
+            throw new DomainException($"Payment provider error: {ex.StripeError?.Message ?? ex.Message}");
+        }
     }
 }
