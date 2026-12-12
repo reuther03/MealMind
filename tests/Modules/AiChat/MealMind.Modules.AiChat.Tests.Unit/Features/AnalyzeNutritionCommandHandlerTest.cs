@@ -174,10 +174,10 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.BuildSummaryAsync(aiUser.Id, It.IsAny<int?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync("summary");
         _embeddingServiceMock
-            .Setup(x => x.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GenerateQueryEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(embedding);
         _documentRepositoryMock
-            .Setup(x => x.GetRelevantDocumentsAsync(It.IsAny<IEnumerable<float>>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetRelevantDocumentsAsync(It.IsAny<IEnumerable<float>>(), It.IsAny<int>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<RagDocument>());
 
         var command = new AnalyzeNutritionCommand(conversation.Id, "Hi");
@@ -222,10 +222,10 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.BuildSummaryAsync(aiUser.Id, requestedWeeks, It.IsAny<CancellationToken>()))
             .ReturnsAsync(expectedSummary);
         _embeddingServiceMock
-            .Setup(x => x.GenerateEmbeddingAsync(prompt, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GenerateQueryEmbeddingAsync(prompt, It.IsAny<CancellationToken>()))
             .ReturnsAsync(embedding);
         _documentRepositoryMock
-            .Setup(x => x.GetRelevantDocumentsAsync(It.IsAny<IEnumerable<float>>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetRelevantDocumentsAsync(It.IsAny<IEnumerable<float>>(), It.IsAny<int>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<RagDocument> { ragDoc });
         _aiChatServiceMock
             .Setup(x => x.GenerateStructuredResponseWithNutritionSummaryAsync(
@@ -290,10 +290,10 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.BuildSummaryAsync(aiUser.Id, It.IsAny<int?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync("summary");
         _embeddingServiceMock
-            .Setup(x => x.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GenerateQueryEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(embedding);
         _documentRepositoryMock
-            .Setup(x => x.GetRelevantDocumentsAsync(It.IsAny<IEnumerable<float>>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetRelevantDocumentsAsync(It.IsAny<IEnumerable<float>>(), It.IsAny<int>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<RagDocument> { ragDoc });
         _aiChatServiceMock
             .Setup(x => x.GenerateStructuredResponseWithNutritionSummaryAsync(

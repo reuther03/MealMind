@@ -101,6 +101,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Training", "Training", "{61
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MealMind.Modules.Training.Tests.Unit", "tests\Modules\Training\MealMind.Modules.Training.Tests.Unit\MealMind.Modules.Training.Tests.Unit.csproj", "{3D372756-2A06-4F8D-B555-FB6C48983AF8}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MealMind.Evals", "tests\MealMind.Evals\MealMind.Evals.csproj", "{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -471,6 +473,18 @@ Global
 		{3D372756-2A06-4F8D-B555-FB6C48983AF8}.Release|x64.Build.0 = Release|Any CPU
 		{3D372756-2A06-4F8D-B555-FB6C48983AF8}.Release|x86.ActiveCfg = Release|Any CPU
 		{3D372756-2A06-4F8D-B555-FB6C48983AF8}.Release|x86.Build.0 = Release|Any CPU
+		{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A}.Debug|x64.Build.0 = Debug|Any CPU
+		{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A}.Debug|x86.Build.0 = Debug|Any CPU
+		{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A}.Release|x64.ActiveCfg = Release|Any CPU
+		{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A}.Release|x64.Build.0 = Release|Any CPU
+		{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A}.Release|x86.ActiveCfg = Release|Any CPU
+		{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -522,5 +536,6 @@ Global
 		{F1797687-241D-4A9B-BE67-D2BA3472F218} = {CC775DEC-B646-4A01-8E27-E7B500DDE673}
 		{61C8E183-662D-17EE-7C0B-65EED541831A} = {0F23E223-8897-46FF-90E3-4A1A38977BCF}
 		{3D372756-2A06-4F8D-B555-FB6C48983AF8} = {61C8E183-662D-17EE-7C0B-65EED541831A}
+		{AD2A7AA4-A5B8-4F47-AAA2-823E2E6D254A} = {273F753C-1DA6-4F32-B609-D21559437AE1}
 	EndGlobalSection
 EndGlobal
