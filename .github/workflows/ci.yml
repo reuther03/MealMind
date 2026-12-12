@@ -27,3 +27,9 @@ jobs:
           dotnet run --no-build -c Release --project tests/Modules/AiChat/MealMind.Modules.AiChat.Tests.Unit
           dotnet run --no-build -c Release --project tests/Modules/Identity/Tests/MealMind.Modules.Identity.Tests.Unit
           dotnet run --no-build -c Release --project tests/Modules/Nutrition/Tests/MealMind.Modules.Nutrition.Tests.Unit
+          dotnet run --no-build -c Release --project tests/Modules/Training/MealMind.Modules.Training.Tests.Unit
+
+      - name: Integration tests
+        run: |
+          dotnet run --no-build -c Release --project tests/Modules/Identity/Tests/MealMind.Modules.Identity.Tests.Integration
+          dotnet run --no-build -c Release --project tests/Modules/Nutrition/Tests/MealMind.Modules.Nutrition.Tests.Integration
