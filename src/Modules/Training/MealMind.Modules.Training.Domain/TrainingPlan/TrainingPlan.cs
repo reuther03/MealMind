@@ -30,7 +30,7 @@ public class TrainingPlan : AggregateRoot<TrainingPlanId>
     public static TrainingPlan Create(Name name, DayOfWeek planedOn, UserId userId)
     {
         var trainingPlan = new TrainingPlan(TrainingPlanId.New(), name, planedOn, userId);
-        trainingPlan.RaiseDomainEvent(new TrainingPlanChangedDomainEvent(userId.Value, TrainingPlanId.New().Value));
+        trainingPlan.RaiseDomainEvent(new TrainingPlanChangedDomainEvent(userId.Value, trainingPlan.Id.Value));
         return trainingPlan;
     }
 

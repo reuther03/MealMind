@@ -49,6 +49,9 @@ public record SaveFoodAnalyzeCommand(
             if (command.LogDate > todayUtc.AddDays(1) || command.LogDate < todayUtc.AddYears(-5))
                 return Result<bool>.BadRequest("Log date must be between 5 years ago and today.");
 
+            if (_userService.UserId is null)
+                return Result<bool>.Unauthorized("User is not authenticated.");
+
             var user = await _userRepository.GetByUserIdAsync(_userService.UserId, cancellationToken);
             if (user is null)
                 return Result<bool>.NotFound("AI Chat user not found.");

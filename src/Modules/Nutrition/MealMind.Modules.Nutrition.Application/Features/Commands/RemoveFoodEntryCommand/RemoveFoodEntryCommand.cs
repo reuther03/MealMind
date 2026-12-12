@@ -26,6 +26,9 @@ public record RemoveFoodEntryCommand(DateOnly DailyLogDate, Guid FoodEntryId) : 
 
         public async Task<Result<bool>> Handle(RemoveFoodEntryCommand command, CancellationToken cancellationToken)
         {
+            if (_userService.UserId is null)
+                return Result<bool>.Unauthorized("User is not authenticated.");
+
             var user = await _userProfileRepository.GetByIdAsync(_userService.UserId, cancellationToken);
             if (user is null)
                 return Result<bool>.BadRequest("User profile not found.");

@@ -9,9 +9,9 @@ public static class IdentityUserMapper
     public static Expression<Func<IdentityUser, IdentityDto>> Projection { get; } =
         entity => new IdentityDto
         {
-            Id = entity.Id,
-            Username = entity.Username,
-            Email = entity.Email,
+            Id = entity.Id.Value.ToString(),
+            Username = entity.Username.Value,
+            Email = entity.Email.Value,
             SubscriptionTier = entity.Subscription.Tier.ToString(),
             SubscriptionStatus = entity.Subscription.SubscriptionStatus,
             CurrentPeriodEnd = entity.Subscription.CurrentPeriodEnd,

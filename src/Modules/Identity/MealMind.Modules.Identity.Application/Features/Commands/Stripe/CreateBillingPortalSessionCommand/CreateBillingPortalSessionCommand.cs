@@ -24,6 +24,9 @@ public record CreateBillingPortalSessionCommand : ICommand<string>
 
         public async Task<Result<string>> Handle(CreateBillingPortalSessionCommand command, CancellationToken cancellationToken)
         {
+            if (_userService.UserId is null)
+                return Result<string>.Unauthorized("User is not authenticated.");
+
             var user = await _identityUserRepository.GetByIdAsync(_userService.UserId, cancellationToken);
             if (user is null)
                 return Result<string>.NotFound("User not found.");

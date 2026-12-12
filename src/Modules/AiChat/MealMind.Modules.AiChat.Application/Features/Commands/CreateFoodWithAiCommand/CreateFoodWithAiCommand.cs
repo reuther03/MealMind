@@ -31,6 +31,9 @@ public record CreateFoodWithAiCommand(string FoodPrompt, IFormFile? ImageFile) :
 
         public async Task<Result<Guid>> Handle(CreateFoodWithAiCommand command, CancellationToken cancellationToken)
         {
+            if (_userService.UserId is null)
+                return Result<Guid>.Unauthorized("User is not authenticated.");
+
             var user = await _userRepository.GetByUserIdAsync(_userService.UserId, cancellationToken);
             if (user is null)
                 return Result<Guid>.NotFound("AI Chat user not found.");

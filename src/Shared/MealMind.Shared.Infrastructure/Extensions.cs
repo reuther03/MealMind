@@ -109,7 +109,7 @@ internal static class Extensions
             return string.Empty;
         }
 
-        return type.Namespace.StartsWith("TaskManager.Modules.")
+        return type.Namespace.StartsWith("MealMind.Modules.")
             ? type.Namespace.Split('.')[2].ToLowerInvariant()
             : string.Empty;
     }

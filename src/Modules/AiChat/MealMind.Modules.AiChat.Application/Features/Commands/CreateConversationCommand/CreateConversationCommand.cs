@@ -42,6 +42,9 @@ public record CreateConversationCommand(string Prompt) : ICommand<StructuredResp
 
         public async Task<Result<StructuredResponse>> Handle(CreateConversationCommand command, CancellationToken cancellationToken)
         {
+            if (_userService.UserId is null)
+                return Result<StructuredResponse>.Unauthorized("User is not authenticated.");
+
             var aiUser = await _aiChatUserRepository.GetByUserIdAsync(_userService.UserId, cancellationToken);
             if (aiUser is null)
                 return Result<StructuredResponse>.NotFound("user not found.");

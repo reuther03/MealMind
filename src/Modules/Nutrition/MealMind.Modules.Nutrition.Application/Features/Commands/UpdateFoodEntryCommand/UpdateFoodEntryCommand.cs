@@ -32,6 +32,9 @@ public record UpdateFoodEntryCommand(DateOnly DailyLogDate, Guid FoodEntryId, de
             if (command.QuantityInGrams <= 0)
                 return Result<bool>.BadRequest("Quantity must be greater than zero.");
 
+            if (_userService.UserId is null)
+                return Result<bool>.Unauthorized("User is not authenticated.");
+
             var user = await _userProfileRepository.GetByIdAsync(_userService.UserId, cancellationToken);
             if (user is null)
                 return Result<bool>.BadRequest("User profile not found.");

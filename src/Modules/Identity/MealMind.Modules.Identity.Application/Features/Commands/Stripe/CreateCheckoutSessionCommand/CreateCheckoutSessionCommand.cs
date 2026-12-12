@@ -27,6 +27,9 @@ public record CreateCheckoutSessionCommand(SubscriptionTier SubscriptionTier) : 
             if (command.SubscriptionTier is not (SubscriptionTier.Standard or SubscriptionTier.Premium))
                 return Result<string>.BadRequest("Choose the Standard or Premium plan.");
 
+            if (_userService.UserId is null)
+                return Result<string>.Unauthorized("User is not authenticated.");
+
             var user = await _identityUserRepository.GetByIdAsync(_userService.UserId, cancellationToken);
             if (user is null)
                 return Result<string>.NotFound("User not found.");
