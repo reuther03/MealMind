@@ -4,7 +4,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Project Overview
-MealMind is a modular .NET 9 application built with clean architecture principles. It manages nutrition and user identity features with a focus on domain-driven design.
+MealMind is a modular .NET 10 application built with clean architecture principles. It manages identity, nutrition, training, and AI chat features with a focus on domain-driven design, accompanied by a Blazor WebAssembly frontend.
 
 ## Architecture
 
@@ -12,12 +12,16 @@ MealMind is a modular .NET 9 application built with clean architecture principle
 - **Bootstrapper**: Main entry point that orchestrates module loading and dependency injection
 - **Modules**: Feature-specific implementations following vertical slice architecture
   - Identity: User authentication, subscription management, and Stripe integration
-  - Nutrition: User profiles and nutrition tracking
-  - AiChat: Conversational AI with RAG (Retrieval-Augmented Generation)
-- **Shared**: Cross-cutting concerns and abstractions
+  - Nutrition: User profiles, daily logs, food database, and nutrition tracking
+  - Training: Training plans, sessions, strength/cardio exercise logging, and session comparison
+  - AiChat: Conversational AI with RAG (Retrieval-Augmented Generation) and food image calorie analysis
+- **Services**: `MealMind.Services.Outbox` — transactional outbox for cross-module integration events
+- **Shared**: Cross-cutting concerns, abstractions, contracts, events, and shared infrastructure
+- **Client**: `client/MealMind.Client` — Blazor WebAssembly UI
+- **Tests**: `tests/` — TUnit unit and integration test projects per module
 
 ### Key Patterns
-- **Modular Monolith**: Each module (Identity, Nutrition) is self-contained with Api, Application, Domain, and Infrastructure layers
+- **Modular Monolith**: Each module (Identity, Nutrition, Training, AiChat) is self-contained with Api, Application, Domain, and Infrastructure layers
 - **Module System**: Modules implement `IModule` interface and are dynamically loaded at startup
 - **Repository Pattern**: Data access through domain-specific repositories implementing `IRepository<T>`
 - **Value Objects**: Domain modeling uses value objects (e.g., PersonalData, NutritionTarget, Subscription)
@@ -174,7 +178,7 @@ await _sender.Send(new AttachDocumentCommand(
 ```
 
 ### Learning Resources
-See `docs/learning/` for detailed explanations:
+See `LearningMaterials/` for detailed explanations:
 - `RAG-Chunking-Strategies.md` - Overview of chunking strategies
 - `RAG-Document-Chunking-Approaches.md` - Comparison of storage approaches (logical grouping vs full document + chunks)
 
@@ -263,7 +267,19 @@ Stripe webhooks handle subscription lifecycle events:
 - Use commands for business logic, not direct repository access in endpoints
 
 ## Testing
-Currently no test projects are configured. When adding tests, create them in the `tests` directory following the module structure.
+Test projects live in `tests/` following the module structure and use **TUnit** + **Moq** (with EF Core InMemory for module integration tests):
+
+```bash
+# Unit tests
+dotnet run --project tests/Modules/AiChat/MealMind.Modules.AiChat.Tests.Unit
+dotnet run --project tests/Modules/Identity/Tests/MealMind.Modules.Identity.Tests.Unit
+dotnet run --project tests/Modules/Nutrition/Tests/MealMind.Modules.Nutrition.Tests.Unit
+dotnet run --project tests/Modules/Training/MealMind.Modules.Training.Tests.Unit
+
+# Integration tests
+dotnet run --project tests/Modules/Identity/Tests/MealMind.Modules.Identity.Tests.Integration
+dotnet run --project tests/Modules/Nutrition/Tests/MealMind.Modules.Nutrition.Tests.Integration
+```
 
 ## Tryby Konwersacji
 
