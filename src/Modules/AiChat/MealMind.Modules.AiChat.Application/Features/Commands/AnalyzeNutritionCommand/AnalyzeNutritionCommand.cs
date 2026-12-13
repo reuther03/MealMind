@@ -2,14 +2,12 @@
 using System.Text.Json.Serialization;
 using MealMind.Modules.AiChat.Application.Abstractions.Database;
 using MealMind.Modules.AiChat.Application.Abstractions.Services;
+using MealMind.Modules.AiChat.Domain.AiUsage;
 using MealMind.Modules.AiChat.Domain.Conversation;
 using MealMind.Shared.Abstractions.QueriesAndCommands.Commands;
 using MealMind.Shared.Abstractions.Services;
 using MealMind.Shared.Contracts.Dto.AiChat;
 using MealMind.Shared.Contracts.Result;
-using Microsoft.SemanticKernel;
-using Microsoft.SemanticKernel.ChatCompletion;
-using SharpToken;
 
 namespace MealMind.Modules.AiChat.Application.Features.Commands.AnalyzeNutritionCommand;
 
@@ -29,6 +27,7 @@ public record AnalyzeNutritionCommand(
         private readonly IUserService _userService;
         private readonly IEmbeddingService _embeddingService;
         private readonly IAiChatService _responseManager;
+        private readonly IAiUsageLimiter _aiUsageLimiter;
         private readonly IUnitOfWork _unitOfWork;
 
         public Handler(INutritionSummaryService nutritionSummaryService, IConversationRepository conversationRepository,
@@ -37,7 +36,7 @@ public record AnalyzeNutritionCommand(
             IUserService userService,
             IEmbeddingService embeddingService,
             IAiChatService responseManager,
-            IUnitOfWork unitOfWork)
+            IUnitOfWork unitOfWork, IAiUsageLimiter aiUsageLimiter)
         {
             _nutritionSummaryService = nutritionSummaryService;
             _conversationRepository = conversationRepository;
@@ -46,6 +45,7 @@ public record AnalyzeNutritionCommand(
             _userService = userService;
             _embeddingService = embeddingService;
             _responseManager = responseManager;
+            _aiUsageLimiter = aiUsageLimiter;
             _unitOfWork = unitOfWork;
         }
 
@@ -59,25 +59,10 @@ public record AnalyzeNutritionCommand(
             if (conversation is null)
                 return Result<StructuredResponse>.NotFound("Conversation not found.");
 
-            var userDailyPromptsCount = await _conversationRepository.GetUserDailyConversationPromptsCountAsync(aiUser.Id, cancellationToken);
+            if (AiTokenCounter.Count(request.Prompt) > aiUser.PromptTokensLimit)
+                return Result<StructuredResponse>.BadRequest(AiTokenCounter.PromptLimitMessage);
 
-            if (aiUser.DailyPromptsLimit != -1 &&
-                userDailyPromptsCount >= aiUser.DailyPromptsLimit)
-            {
-                return Result<StructuredResponse>.BadRequest("Daily prompts limit exceeded.");
-            }
-
-            var chatMessages = conversation.ChatMessages
-                .Where(x => x.Role != AiChatRole.System)
-                .OrderBy(x => x.CreatedAt)
-                .Where(x => x.CreatedAt >= DateTime.UtcNow.AddDays(-aiUser.ConversationsMessagesHistoryDaysLimit))
-                .Select(x => new ChatMessageContent(new AuthorRole(x.Role.ToString()), x.Content))
-                .ToList();
-
-            var encoding = GptEncoding.GetEncoding("o200k_base");
-
-            if (encoding.CountTokens(request.Prompt) > aiUser.PromptTokensLimit)
-                return Result<StructuredResponse>.BadRequest("Prompt exceeds the token limit.");
+            var chatMessages = ConversationHistory.Build(conversation, aiUser);
 
             var nutritionSummary = await _nutritionSummaryService.BuildSummaryAsync(aiUser.Id, request.Weeks, cancellationToken);
 
@@ -90,15 +75,21 @@ public record AnalyzeNutritionCommand(
             var documentsText = string.Join("\n\n",
                 relevantDocuments.Select(x => $"Content: {x.Content}"));
 
-            var response = await _responseManager.GenerateStructuredResponseWithNutritionSummaryAsync(
-                request.Prompt,
-                documentsText,
-                nutritionSummary,
-                chatMessages,
-                aiUser.ResponseTokensLimit,
-                cancellationToken
-            );
-            var responseString = JsonSerializer.Serialize(response);
+            var aiResult = await _aiUsageLimiter.ExecuteAsync(aiUser.Id, aiUser.Tier, AiUsageKind.Chat,
+                () => _responseManager.GenerateStructuredResponseWithNutritionSummaryAsync(
+                    request.Prompt,
+                    documentsText,
+                    nutritionSummary,
+                    chatMessages,
+                    aiUser.ResponseTokensLimit,
+                    cancellationToken
+                ), cancellationToken);
+
+            if (!aiResult.IsSuccess)
+                return aiResult;
+
+            var response = aiResult.Value!;
+            var responseString = JsonSerializer.Serialize(response, AssistantResponseJson.Options);
 
             var aiChatMessage = AiChatMessage.Create(conversation.Id, AiChatRole.User, request.Prompt, conversation.GetRecentMessage().Id);
             conversation.AddMessage(aiChatMessage);

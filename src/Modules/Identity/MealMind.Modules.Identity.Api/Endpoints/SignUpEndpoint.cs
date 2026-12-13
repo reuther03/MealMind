@@ -17,6 +17,7 @@ internal sealed class SignUpEndpoint : EndpointBase
                     return result;
                 })
             .AllowAnonymous()
+            .RequireRateLimiting(RateLimitPolicies.SignUp)
             .WithDocumentation("Sign Up",
                 "Creates a new user account with credentials, personal data, and nutrition targets. Pre-creates 90 days of daily logs. All days of the week must be covered by nutrition targets. Gender: 0=Male, 1=Female. ActivityLevel: 1=Sedentary, 2=Light, 3=Moderate, 4=Active, 5=VeryActive.",
                 """

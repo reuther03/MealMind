@@ -8,10 +8,20 @@
 <div class="chat-home">
     <PageHeader Title="AI Chat" Subtitle="Your nutrition assistant"/>
 
-    <a href="/ai-chat/new" class="btn btn-primary btn-block btn-lg mb-4">
-        <Icon Name="plus" Size="18"/>
-        <span>Start New Chat</span>
-    </a>
+    @if (_limits is { CanStartConversation: false })
+    {
+        <div class="alert alert-warning mb-4" role="status">
+            You have used all @_limits.ConversationsLimit chats in your plan. Continue one of them below or
+            <a href="/profile">see the plans</a>.
+        </div>
+    }
+    else
+    {
+        <a href="/ai-chat/new" class="btn btn-primary btn-block btn-lg mb-4">
+            <Icon Name="plus" Size="18"/>
+            <span>Start New Chat</span>
+        </a>
+    }
 
     @if (_isLoading)
     {
@@ -78,14 +88,19 @@
 
 @code {
     private PaginatedList<ConversationDto>? _conversations;
+    private ChatLimitsDto? _limits;
     private string? _errorMessage;
     private bool _isLoading = true;
     private int _currentPage = 1;
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadConversations();
+        await Task.WhenAll(LoadLimits(), LoadConversations());
     }
+
+    // If this fails the button stays: the server checks the limit again when the chat is created.
+    private async Task LoadLimits()
+        => _limits = (await ApiClient.GetAsync<ChatLimitsDto>($"{IApiClient.AiChatModulePrefix}/chat-limits")).Value;
 
     private async Task LoadConversations()
     {

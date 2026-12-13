@@ -1,5 +1,6 @@
 using MealMind.Modules.AiChat.Application.Abstractions.Database;
 using MealMind.Modules.AiChat.Application.Abstractions.Services;
+using MealMind.Modules.AiChat.Domain.AiUsage;
 using MealMind.Shared.Abstractions.QueriesAndCommands.Commands;
 using MealMind.Shared.Abstractions.Services;
 using MealMind.Shared.Contracts.Dto.Nutrition;
@@ -15,15 +16,17 @@ public record CreateFoodWithAiCommand(string FoodPrompt, IFormFile? ImageFile) :
     {
         private readonly IAiChatUserRepository _userRepository;
         private readonly IAiChatService _aiChatService;
+        private readonly IAiUsageLimiter _aiUsageLimiter;
         private readonly IUserService _userService;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IOutboxService _outboxService;
 
         public Handler(IAiChatUserRepository userRepository, IAiChatService aiChatService, IUserService userService, IUnitOfWork unitOfWork,
-            IOutboxService outboxService)
+            IOutboxService outboxService, IAiUsageLimiter aiUsageLimiter)
         {
             _userRepository = userRepository;
             _aiChatService = aiChatService;
+            _aiUsageLimiter = aiUsageLimiter;
             _userService = userService;
             _unitOfWork = unitOfWork;
             _outboxService = outboxService;
@@ -38,7 +41,26 @@ public record CreateFoodWithAiCommand(string FoodPrompt, IFormFile? ImageFile) :
             if (user is null)
                 return Result<Guid>.NotFound("AI Chat user not found.");
 
-            var response = await _aiChatService.CreateFoodFromPromptAsync(command.FoodPrompt, command.ImageFile ?? null, cancellationToken);
+            if (string.IsNullOrWhiteSpace(command.FoodPrompt))
+                return Result<Guid>.BadRequest("A food description is required.");
+
+            if (AiTokenCounter.Count(command.FoodPrompt) > user.PromptTokensLimit)
+                return Result<Guid>.BadRequest(AiTokenCounter.PromptLimitMessage);
+
+            if (command.ImageFile is { Length: > 0 } image)
+            {
+                var imageError = await ImageUpload.GetValidationErrorAsync(image, cancellationToken);
+                if (imageError is not null)
+                    return Result<Guid>.BadRequest(imageError);
+            }
+
+            var aiResult = await _aiUsageLimiter.ExecuteAsync(user.Id, user.Tier, AiUsageKind.FoodCreation,
+                () => _aiChatService.CreateFoodFromPromptAsync(command.FoodPrompt, command.ImageFile, cancellationToken), cancellationToken);
+
+            if (!aiResult.IsSuccess)
+                return new Result<Guid> { StatusCode = aiResult.StatusCode, Message = aiResult.Message };
+
+            var response = aiResult.Value!;
 
             // Generated here so the client gets the id right away (the Nutrition module creates the food from the outbox later).
             var foodId = Guid.NewGuid();

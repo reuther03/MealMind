@@ -21,12 +21,4 @@ internal class ConversationRepository : Repository<Conversation, AiChatDbContext
             .Include(x => x.ChatMessages)
             .Where(x => x.UserId == UserId.From(aiChatUserId))
             .FirstOrDefaultAsync(x => x.Id == ConversationId.From(id), cancellationToken);
-
-    public async Task<int> GetUserDailyConversationPromptsCountAsync(Guid aiChatUserId, CancellationToken cancellationToken = default)
-        => await _dbContext.ChatConversations
-            .Include(x => x.ChatMessages)
-            .Where(x => x.UserId == UserId.From(aiChatUserId))
-            .SelectMany(x => x.ChatMessages
-                .Where(z => z.Role == AiChatRole.User && z.CreatedAt.Date == DateTime.UtcNow.Date))
-            .CountAsync(cancellationToken);
 }

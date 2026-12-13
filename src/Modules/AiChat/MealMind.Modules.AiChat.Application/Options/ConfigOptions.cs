@@ -6,4 +6,6 @@ public class ConfigOptions
 
     public double MaxDistance { get; init; }
     public string QueryInstruction { get; init; } = null!;
+
+    public int DailyCallsLimit { get; init; }
 }

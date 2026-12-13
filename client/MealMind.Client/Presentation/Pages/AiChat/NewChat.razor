@@ -56,6 +56,15 @@
     /// <summary>First message, shown immediately while the conversation is being created.</summary>
     private string? _pendingPrompt;
 
+    // Home and bookmarks link straight here; the chat list explains the limit.
+    protected override async Task OnInitializedAsync()
+    {
+        var limits = await ApiClient.GetAsync<ChatLimitsDto>($"{IApiClient.AiChatModulePrefix}/chat-limits");
+
+        if (limits.Value is { CanStartConversation: false })
+            Navigation.NavigateTo("/ai-chat", replace: true);
+    }
+
     private async Task HandleKeyDown(KeyboardEventArgs e)
     {
         if (e.Key == "Enter" && !_isSubmitting && !string.IsNullOrWhiteSpace(_prompt))

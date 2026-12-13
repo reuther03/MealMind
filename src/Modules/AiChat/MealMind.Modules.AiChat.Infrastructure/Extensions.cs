@@ -25,7 +25,11 @@ public static class Extensions
             var options = new GeminiOptions();
             configuration.GetSection(GeminiOptions.SectionName).Bind(options);
 
-            services.Configure<ConfigOptions>(configuration.GetSection(ConfigOptions.SectionName));
+            // Without this check a missing value would mean a limit of 0, so every AI call would be rejected.
+            services.AddOptions<ConfigOptions>()
+                .Bind(configuration.GetSection(ConfigOptions.SectionName))
+                .Validate(x => x.DailyCallsLimit > 0, $"{ConfigOptions.SectionName}:dailyCallsLimit must be greater than 0.")
+                .ValidateOnStart();
 
             services.AddPostgres<AiChatDbContext>(configuration)
                 .AddScoped<IAiChatDbContext, AiChatDbContext>()
@@ -33,6 +37,7 @@ public static class Extensions
                 .AddScoped<IEmbeddingService, EmbeddingService>()
                 .AddScoped<IChunkingService, ChunkingService>()
                 .AddScoped<IAiChatService, AiChatService>()
+                .AddScoped<IAiUsageLimiter, AiUsageLimiter>()
                 .AddScoped<IConversationRepository, ConversationRepository>()
                 .AddScoped<IDocumentRepository, DocumentRepository>()
                 .AddScoped<IAiChatUserRepository, AiChatUserRepository>()

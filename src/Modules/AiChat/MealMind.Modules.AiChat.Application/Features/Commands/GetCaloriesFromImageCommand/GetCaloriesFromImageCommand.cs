@@ -1,6 +1,7 @@
 ﻿using MealMind.Modules.AiChat.Application.Abstractions.Database;
 using MealMind.Modules.AiChat.Application.Abstractions.Services;
 using MealMind.Modules.AiChat.Application.Features.Payloads;
+using MealMind.Modules.AiChat.Domain.AiUsage;
 using MealMind.Modules.AiChat.Domain.ImageAnalyze;
 using MealMind.Shared.Abstractions.QueriesAndCommands.Commands;
 using MealMind.Shared.Abstractions.Services;
@@ -21,17 +22,19 @@ public record GetCaloriesFromImageCommand(
         private readonly IAiChatUserRepository _userRepository;
         private readonly IImageAnalyzeRepository _imageAnalyzeRepository;
         private readonly IAiChatService _aiChatService;
+        private readonly IAiUsageLimiter _aiUsageLimiter;
         private readonly IUserService _userService;
         private readonly IUnitOfWork _unitOfWork;
 
 
         public Handler(IAiChatUserRepository userRepository, IImageAnalyzeRepository imageAnalyzeRepository,
             IAiChatService aiChatService,
-            IUserService userService, IUnitOfWork unitOfWork)
+            IUserService userService, IUnitOfWork unitOfWork, IAiUsageLimiter aiUsageLimiter)
         {
             _userRepository = userRepository;
             _imageAnalyzeRepository = imageAnalyzeRepository;
             _aiChatService = aiChatService;
+            _aiUsageLimiter = aiUsageLimiter;
             _userService = userService;
             _unitOfWork = unitOfWork;
         }
@@ -42,6 +45,19 @@ public record GetCaloriesFromImageCommand(
             var user = await _userRepository.GetByUserIdAsync(_userService.UserId!, cancellationToken);
             if (user is null)
                 return Result<AnalyzedImageStructuredResponse>.NotFound("AI Chat user not found.");
+
+            if (command.Prompt is { } prompt)
+            {
+                if (prompt.Length > 2000)
+                    return Result<AnalyzedImageStructuredResponse>.BadRequest("Prompt must be 2000 characters or fewer.");
+
+                if (AiTokenCounter.Count(prompt) > user.PromptTokensLimit)
+                    return Result<AnalyzedImageStructuredResponse>.BadRequest(AiTokenCounter.PromptLimitMessage);
+            }
+
+            var imageError = await ImageUpload.GetValidationErrorAsync(command.Image, cancellationToken);
+            if (imageError is not null)
+                return Result<AnalyzedImageStructuredResponse>.BadRequest(imageError);
 
             ImageAnalyzeSession? existingSession = null;
             Guid sessionId;
@@ -57,20 +73,18 @@ public record GetCaloriesFromImageCommand(
                 if (existingSession.Corrections.Count >= user.ImageAnalysisCorrectionPromptLimit)
                     return Result<AnalyzedImageStructuredResponse>.BadRequest("You have reached the maximum number of corrections for this session.");
             }
-            else
-            {
-                var userDailyImageAnalyzeCount = await _imageAnalyzeRepository
-                    .GetUserDailyImageAnalyzeCountAsync(user.Id, cancellationToken);
 
-                if (user.DailyImageAnalysisLimit <= userDailyImageAnalyzeCount)
-                    return Result<AnalyzedImageStructuredResponse>.BadRequest("You have reached your daily image analysis limit.");
-            }
+            var aiResult = await _aiUsageLimiter.ExecuteAsync(user.Id, user.Tier, AiUsageKind.ImageAnalysis,
+                () => _aiChatService.AnalyzeImageWithPromptAsync(
+                    command.Prompt,
+                    command.Image,
+                    cancellationToken
+                ), cancellationToken);
 
-            var response = await _aiChatService.AnalyzeImageWithPromptAsync(
-                command.Prompt,
-                command.Image,
-                cancellationToken
-            );
+            if (!aiResult.IsSuccess)
+                return aiResult;
+
+            var response = aiResult.Value!;
 
             var foodImageAnalyze = ImageAnalyze.Create(
                 null, response.FoodName, command.Prompt, null, response.ImageBytes,

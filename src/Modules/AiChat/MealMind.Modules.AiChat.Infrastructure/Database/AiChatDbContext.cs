@@ -1,5 +1,6 @@
 ﻿using MealMind.Modules.AiChat.Application.Abstractions.Database;
 using MealMind.Modules.AiChat.Domain.AiChatUser;
+using MealMind.Modules.AiChat.Domain.AiUsage;
 using MealMind.Modules.AiChat.Domain.Conversation;
 using MealMind.Modules.AiChat.Domain.ImageAnalyze;
 using MealMind.Modules.AiChat.Domain.Rag;
@@ -14,6 +15,7 @@ internal class AiChatDbContext : DbContext, IAiChatDbContext
     public DbSet<ConversationDocument> ConversationDocuments => Set<ConversationDocument>();
     public DbSet<AiChatUser> AiChatUsers => Set<AiChatUser>();
     public DbSet<ImageAnalyzeSession> FoodImageAnalyzeSessions => Set<ImageAnalyzeSession>();
+    public DbSet<AiUsage> AiUsages => Set<AiUsage>();
 
     public AiChatDbContext(DbContextOptions<AiChatDbContext> options) : base(options)
     {

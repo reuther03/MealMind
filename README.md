@@ -107,6 +107,20 @@ Module/
 - Short key points (10-30 words) summarizing main takeaways
 - Exact source document citations to prevent hallucination
 
+#### AI Limits
+Daily limits per user (UTC day), counted in PostgreSQL so parallel requests cannot exceed them:
+
+| | Free | Standard | Premium |
+|---|---|---|---|
+| Chat messages (including nutrition analysis) | 10 | 50 | 100 |
+| Meal photo analyses (including corrections) | 0 | 10 | 30 |
+| Foods created with AI | 3 | 10 | 30 |
+| Automatic food tags | 20 | 20 | 20 |
+
+- The whole application makes at most `llm:config:dailyCallsLimit` Gemini calls a day (500 by default).
+- Rate limits: AI endpoints 10 requests/min per user, sign-in 10/min per IP, sign-up 5/h per IP (HTTP 429).
+- Photos: JPEG or PNG, up to 8 MB.
+
 ## 🚀 Getting Started
 
 ### Prerequisites
@@ -169,7 +183,9 @@ Module/
    dotnet run --project tests/Modules/Training/MealMind.Modules.Training.Tests.Unit
    dotnet run --project tests/Modules/Identity/Tests/MealMind.Modules.Identity.Tests.Integration
    dotnet run --project tests/Modules/Nutrition/Tests/MealMind.Modules.Nutrition.Tests.Integration
+   dotnet run --project tests/Modules/AiChat/MealMind.Modules.AiChat.Tests.Integration # needs Docker running
    ```
+   With an older Docker (API 1.43 or lower, e.g. Docker 24) set `DOCKER_API_VERSION=1.43` before the AiChat integration tests.
 
 ### Configuration
 
@@ -186,6 +202,12 @@ Edit `src/Bootstrapper/MealMind.Bootstrapper/appsettings.json`:
     "Uri": "http://localhost:11434"
   }
 }
+```
+
+Chat, photo analysis and food creation use the Gemini API (model in `llm:gemini:model`). Keep the key out of the repository:
+
+```bash
+dotnet user-secrets set "llm:gemini:apiKey" "<your key>" --project src/Bootstrapper/MealMind.Bootstrapper
 ```
 
 **For Docker deployment**, change `llm.Uri` to `http://mealmind.ollama:11434`
@@ -336,7 +358,8 @@ Content-Type: application/json
 - [ ] Training ↔ AiChat integration (`TrainingSummaryService`)
 - [ ] Advanced RAG: Re-ranking, hybrid search, query expansion
 - [ ] Monitoring & logging (Serilog, Seq, OpenTelemetry)
-- [ ] Rate limiting & refresh tokens
+- [x] Rate limiting & daily AI limits
+- [ ] Refresh tokens
 - [ ] Document versioning and update tracking
 
 ## 📖 Learning Resources

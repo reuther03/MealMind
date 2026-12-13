@@ -38,16 +38,10 @@ public class AiChatUserConfiguration : IEntityTypeConfiguration<AiChatUser>
         builder.Property(u => u.ResponseTokensLimit)
             .IsRequired();
 
-        builder.Property(u => u.DailyPromptsLimit)
-            .IsRequired();
-
         builder.Property(u => u.CanExportData)
             .IsRequired();
 
         builder.Property(u => u.CanUseAdvancedPrompts)
-            .IsRequired();
-
-        builder.Property(u => u.DailyImageAnalysisLimit)
             .IsRequired();
 
         builder.Property(u => u.ImageAnalysisCorrectionPromptLimit)

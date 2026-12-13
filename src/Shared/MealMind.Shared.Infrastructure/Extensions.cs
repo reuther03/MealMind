@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using FluentValidation;
+using MealMind.Shared.Infrastructure.RateLimiting;
 using MealMind.Shared.Infrastructure.Redis;
 
 [assembly: InternalsVisibleTo("MealMind.Bootstrapper")]
@@ -53,6 +54,7 @@ internal static class Extensions
             services.ConfigureHttpJsonOptions(opt => { opt.SerializerOptions.PropertyNameCaseInsensitive = true; });
             services.AddSwagger();
             services.AddAuth(configuration);
+            services.AddRateLimiting();
             services.AddHostedService<AppInitializer>();
             services.AddServices(configuration);
             services.AddPostgres();
@@ -72,6 +74,7 @@ internal static class Extensions
             app.UseCors(CorsPolicy);
             app.UseAuthentication();
             app.UseAuthorization();
+            app.UseRateLimiter();
             app.UseSwagger();
             app.UseSwaggerUI(c => { c.SwaggerEndpoint("/swagger/v1/swagger.json", "MealMind API"); });
             app.UseAuthorization();

@@ -1,4 +1,5 @@
-﻿using MealMind.Modules.AiChat.Application.Features.Commands.GetCaloriesFromImageCommand;
+﻿using MealMind.Modules.AiChat.Application.Features;
+using MealMind.Modules.AiChat.Application.Features.Commands.GetCaloriesFromImageCommand;
 using MealMind.Shared.Abstractions.Api;
 using MealMind.Shared.Abstractions.Services;
 using Microsoft.AspNetCore.Builder;
@@ -23,6 +24,8 @@ public class GetCaloriesFromImageEndpoint : EndpointBase
                     return result;
                 })
             .RequireAuthorization()
+            .RequireRateLimiting(RateLimitPolicies.Ai)
+            .WithMetadata(new RequestSizeLimitAttribute(ImageUpload.MaxRequestBytes))
             .DisableAntiforgery()
             .WithDocumentation("Get Calories From Image",
                 "Analyzes food image using AI vision model and returns detailed nutrition estimates. Pass the returned sessionId with a new prompt to send a correction; save the result with save-food-analyze. Requires multipart/form-data.",

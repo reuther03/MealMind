@@ -17,6 +17,7 @@ public class GetConversationsEndpoint : EndpointBase
                     var result = await sender.Send(new GetConversationsQuery(page));
                     return result;
                 })
+            .RequireAuthorization()
             .WithDocumentation(
                 "Get Chat Conversations",
                 "Retrieves a paginated list of chat conversations for the authenticated user. Requires authentication.",

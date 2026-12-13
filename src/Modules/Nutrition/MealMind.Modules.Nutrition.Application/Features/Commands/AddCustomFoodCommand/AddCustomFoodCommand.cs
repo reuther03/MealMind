@@ -51,6 +51,15 @@ public record AddCustomFoodCommand(
             if (user is null)
                 return Result<Guid>.BadRequest("User profile not found.");
 
+            if (command.Brand is { Length: > 100 })
+                return Result<Guid>.BadRequest("Brand must be 100 characters or fewer.");
+
+            var ownerId = command.IsPrivate ? user.Id : null;
+            var food = Food.Create(
+                command.Name, command.NutritionPer100G,
+                FoodDataSource.User, command.IsPrivate, ownerId, command.Barcode,
+                command.ImageUrl, command.Brand);
+
             // TODO: Refactor to background service if scaling is needed
             if (categories.Count == 0 && dietaryTags.Count == 0)
             {
@@ -96,13 +105,6 @@ public record AddCustomFoodCommand(
                         "Automatic tagging is currently unavailable. Please provide at least one category or dietary tag.");
                 }
             }
-
-            var ownerId = command.IsPrivate ? user.Id : null;
-
-            var food = Food.Create(
-                command.Name, command.NutritionPer100G,
-                FoodDataSource.User, command.IsPrivate, ownerId, command.Barcode,
-                command.ImageUrl, command.Brand);
 
             food.AssignTags(categories, dietaryTags);
 

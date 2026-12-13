@@ -22,10 +22,4 @@ internal class ImageAnalyzeSessionRepository : Repository<ImageAnalyzeSession, A
             .Include(s => s.Corrections)
             .FirstOrDefaultAsync(s => s.Id == ImageAnalyzeSessionId.From(sessionId) && s.UserId == UserId.From(userId),
                 cancellationToken);
-
-    public async Task<int> GetUserDailyImageAnalyzeCountAsync(Guid aiChatUserId,
-        CancellationToken cancellationToken = default)
-        => await _dbContext.FoodImageAnalyzeSessions
-            .Where(s => s.UserId == UserId.From(aiChatUserId) && s.CreatedAt.Date == DateTime.UtcNow.Date)
-            .CountAsync(cancellationToken);
 }

@@ -17,6 +17,7 @@ internal sealed class SignInEndpoint : EndpointBase
                     return result;
                 })
             .AllowAnonymous()
+            .RequireRateLimiting(RateLimitPolicies.SignIn)
             .WithDocumentation("Sign In",
                 "Authenticates a user with email and password. Returns a JWT access token with user details.",
                 """

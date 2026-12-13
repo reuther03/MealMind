@@ -17,6 +17,7 @@ public class AddCustomFoodEndpoint : EndpointBase
                     return result;
                 })
             .RequireAuthorization()
+            .RequireRateLimiting(RateLimitPolicies.Ai)
             .WithDocumentation(
                 "Add New Custom Food",
                 "Adds a new custom food item to the user's food database. The food item includes details such as name, barcode, nutritional information per 100 grams, image URL, brand, categories, dietary tags, and an isPrivate flag (when true, the food is visible only to its creator).",

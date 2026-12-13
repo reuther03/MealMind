@@ -19,7 +19,7 @@ namespace MealMind.Modules.AiChat.Infrastructure.Database.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("aichat")
-                .HasAnnotation("ProductVersion", "10.0.0")
+                .HasAnnotation("ProductVersion", "10.0.9")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
@@ -43,12 +43,6 @@ namespace MealMind.Modules.AiChat.Infrastructure.Database.Migrations
                         .HasColumnType("integer");
 
                     b.Property<int>("ConversationsMessagesHistoryDaysLimit")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("DailyImageAnalysisLimit")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("DailyPromptsLimit")
                         .HasColumnType("integer");
 
                     b.Property<int>("DocumentsLimit")
@@ -79,6 +73,26 @@ namespace MealMind.Modules.AiChat.Infrastructure.Database.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("AiChatUsers", "aichat");
+                });
+
+            modelBuilder.Entity("MealMind.Modules.AiChat.Domain.AiUsage.AiUsage", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer");
+
+                    b.HasKey("UserId", "Day", "Kind");
+
+                    b.ToTable("AiUsages", "aichat");
                 });
 
             modelBuilder.Entity("MealMind.Modules.AiChat.Domain.Conversation.AiChatMessage", b =>

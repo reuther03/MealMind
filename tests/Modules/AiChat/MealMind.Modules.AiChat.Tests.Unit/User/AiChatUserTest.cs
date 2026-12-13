@@ -20,10 +20,8 @@ public class AiChatUserTest
         await Assert.That(user.DocumentsLimit).IsEqualTo(1);
         await Assert.That(user.PromptTokensLimit).IsEqualTo(200);
         await Assert.That(user.ResponseTokensLimit).IsEqualTo(200);
-        await Assert.That(user.DailyPromptsLimit).IsEqualTo(10);
         await Assert.That(user.CanExportData).IsFalse();
         await Assert.That(user.CanUseAdvancedPrompts).IsFalse();
-        await Assert.That(user.DailyImageAnalysisLimit).IsEqualTo(0);
         await Assert.That(user.ImageAnalysisCorrectionPromptLimit).IsEqualTo(0);
     }
 
@@ -40,10 +38,8 @@ public class AiChatUserTest
         await Assert.That(user.DocumentsLimit).IsEqualTo(5);
         await Assert.That(user.PromptTokensLimit).IsEqualTo(500);
         await Assert.That(user.ResponseTokensLimit).IsEqualTo(500);
-        await Assert.That(user.DailyPromptsLimit).IsEqualTo(50);
         await Assert.That(user.CanExportData).IsTrue();
         await Assert.That(user.CanUseAdvancedPrompts).IsFalse();
-        await Assert.That(user.DailyImageAnalysisLimit).IsEqualTo(3);
         await Assert.That(user.ImageAnalysisCorrectionPromptLimit).IsEqualTo(3);
     }
 
@@ -60,10 +56,8 @@ public class AiChatUserTest
         await Assert.That(user.DocumentsLimit).IsEqualTo(20);
         await Assert.That(user.PromptTokensLimit).IsEqualTo(1000);
         await Assert.That(user.ResponseTokensLimit).IsEqualTo(1000);
-        await Assert.That(user.DailyPromptsLimit).IsEqualTo(-1);
         await Assert.That(user.CanExportData).IsTrue();
         await Assert.That(user.CanUseAdvancedPrompts).IsTrue();
-        await Assert.That(user.DailyImageAnalysisLimit).IsEqualTo(10);
         await Assert.That(user.ImageAnalysisCorrectionPromptLimit).IsEqualTo(10);
     }
 
