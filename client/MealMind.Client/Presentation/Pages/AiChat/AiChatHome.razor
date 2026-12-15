@@ -1,7 +1,9 @@
 @page "/ai-chat"
 @using MealMind.Shared.Contracts.Dto.AiChat
 @using MealMind.Shared.Contracts.Pagination
+@using MealMind.Shared.Contracts.Result
 @inject IApiClient ApiClient
+@inject IJSRuntime Js
 
 <PageTitle>AI Chat · MealMind</PageTitle>
 
@@ -22,6 +24,8 @@
             <span>Start New Chat</span>
         </a>
     }
+
+    <ErrorAlert Message="@_actionError" OnDismiss="() => _actionError = null"/>
 
     @if (_isLoading)
     {
@@ -47,12 +51,18 @@
                 <div class="conversation-list">
                     @foreach (var conversation in _conversations.Items)
                     {
-                        <a href="/ai-chat/@conversation.Id" class="conversation-card">
-                            <div class="conversation-title">@conversation.Title</div>
-                            <div class="conversation-meta">
-                                Last used @conversation.LastUsedAt.ToString("MMM d, yyyy")
-                            </div>
-                        </a>
+                        <div class="conversation-row" @key="conversation.Id">
+                            <a href="/ai-chat/@conversation.Id" class="conversation-card">
+                                <div class="conversation-title">@conversation.Title</div>
+                                <div class="conversation-meta">
+                                    Last used @conversation.LastUsedAt.ToString("MMM d, yyyy")
+                                </div>
+                            </a>
+                            <button type="button" class="conversation-delete" aria-label="Delete chat @conversation.Title"
+                                    disabled="@_isDeleting" @onclick="() => DeleteConversation(conversation)">
+                                <Icon Name="trash" Size="18"/>
+                            </button>
+                        </div>
                     }
                 </div>
 
@@ -60,7 +70,7 @@
                 {
                     <div class="pagination">
                         <button type="button" class="btn btn-ghost btn-sm" @onclick="PreviousPage"
-                                disabled="@(!_conversations.HasPrevious)">
+                                disabled="@(_isDeleting || !_conversations.HasPrevious)">
                             <Icon Name="chevron-left" Size="16"/>
                             <span>Previous</span>
                         </button>
@@ -68,7 +78,7 @@
                             @_conversations.Page / @_conversations.TotalPages
                         </span>
                         <button type="button" class="btn btn-ghost btn-sm" @onclick="NextPage"
-                                disabled="@(!_conversations.HasNext)">
+                                disabled="@(_isDeleting || !_conversations.HasNext)">
                             <span>Next</span>
                             <Icon Name="chevron-right" Size="16"/>
                         </button>
@@ -90,6 +100,10 @@
     private PaginatedList<ConversationDto>? _conversations;
     private ChatLimitsDto? _limits;
     private string? _errorMessage;
+
+    /// <summary>Separate from _errorMessage, which replaces the whole list.</summary>
+    private string? _actionError;
+    private bool _isDeleting;
     private bool _isLoading = true;
     private int _currentPage = 1;
 
@@ -98,9 +112,14 @@
         await Task.WhenAll(LoadLimits(), LoadConversations());
     }
 
-    // If this fails the button stays: the server checks the limit again when the chat is created.
+    // If this fails the screen stays as it was: the server checks the limit again when the chat is created.
     private async Task LoadLimits()
-        => _limits = (await ApiClient.GetAsync<ChatLimitsDto>($"{IApiClient.AiChatModulePrefix}/chat-limits")).Value;
+    {
+        var response = await ApiClient.GetAsync<ChatLimitsDto>($"{IApiClient.AiChatModulePrefix}/chat-limits");
+
+        if (response.IsSuccess)
+            _limits = response.Value;
+    }
 
     private async Task LoadConversations()
     {
@@ -109,17 +128,7 @@
 
         try
         {
-            var response = await ApiClient.GetAsync<PaginatedList<ConversationDto>>(
-                $"{IApiClient.AiChatModulePrefix}/get-conversations?page={_currentPage}");
-
-            if (response.IsSuccess)
-            {
-                _conversations = response.Value;
-            }
-            else
-            {
-                _errorMessage = response.Message ?? "Failed to load conversations.";
-            }
+            _errorMessage = await RefreshConversations();
         }
         finally
         {
@@ -127,9 +136,75 @@
         }
     }
 
+    /// <summary>Returns an error message, or null on success. After an error the current list stays.</summary>
+    private async Task<string?> RefreshConversations()
+    {
+        var response = await GetCurrentPage();
+
+        // The page no longer exists, e.g. its last chat was deleted.
+        if (_currentPage > 1 && response is { IsSuccess: true, Value.Items.Count: 0 })
+        {
+            _currentPage = Math.Max(1, response.Value.TotalPages);
+            response = await GetCurrentPage();
+        }
+
+        if (!response.IsSuccess)
+            return response.Message ?? "Failed to load conversations.";
+
+        _conversations = response.Value;
+        return null;
+    }
+
+    private Task<Result<PaginatedList<ConversationDto>>> GetCurrentPage()
+        => ApiClient.GetAsync<PaginatedList<ConversationDto>>(
+            $"{IApiClient.AiChatModulePrefix}/get-conversations?page={_currentPage}");
+
+    private async Task DeleteConversation(ConversationDto conversation)
+    {
+        if (_isDeleting)
+            return;
+
+        _isDeleting = true;
+        _actionError = null;
+
+        try
+        {
+            if (!await ConfirmDelete(conversation.Title))
+                return;
+
+            var response = await ApiClient.DeleteAsync($"{IApiClient.AiChatModulePrefix}/conversation/{conversation.Id}");
+
+            if (!response.IsSuccess)
+                _actionError = response.Message ?? "Failed to delete the chat.";
+
+            // Also after an error: the chat may already be gone, e.g. deleted in another tab.
+            var refresh = RefreshConversations();
+            await Task.WhenAll(LoadLimits(), refresh);
+
+            if (response.IsSuccess && await refresh is not null)
+                _actionError = "The chat was deleted, but the list could not be refreshed. Reload the page.";
+        }
+        finally
+        {
+            _isDeleting = false;
+        }
+    }
+
+    private async Task<bool> ConfirmDelete(string title)
+    {
+        try
+        {
+            return await Js.InvokeAsync<bool>("confirm", $"Delete \"{title}\"? This cannot be undone.");
+        }
+        catch (JSException)
+        {
+            return false;
+        }
+    }
+
     private async Task PreviousPage()
     {
-        if (!_isLoading && _currentPage > 1)
+        if (!_isLoading && !_isDeleting && _currentPage > 1)
         {
             _currentPage--;
             await LoadConversations();
@@ -138,7 +213,7 @@
 
     private async Task NextPage()
     {
-        if (!_isLoading && _conversations?.HasNext == true)
+        if (!_isLoading && !_isDeleting && _conversations?.HasNext == true)
         {
             _currentPage++;
             await LoadConversations();

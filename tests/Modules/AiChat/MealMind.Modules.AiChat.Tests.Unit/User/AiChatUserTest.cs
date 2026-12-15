@@ -1,5 +1,4 @@
 ﻿using MealMind.Modules.AiChat.Domain.AiChatUser;
-using MealMind.Shared.Abstractions.Exception;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects.Enums;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects.Ids;
 
@@ -62,25 +61,14 @@ public class AiChatUserTest
     }
 
     [Test]
-    public async Task IncrementActiveConversations_ValidData_ShouldIncrementActiveConversations()
+    [Arguments(0, true)]
+    [Arguments(1, true)]
+    [Arguments(2, false)]
+    [Arguments(3, false)]
+    public async Task CanStartConversation_FreeTier_ShouldAllowOnlyBelowLimit(int activeConversations, bool expected)
     {
         var user = AiChatUser.Create(UserId.New());
 
-        user.IncrementActiveConversations();
-
-        await Assert.That(user.ActiveConversations).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task IncrementActiveConversations_ExceedLimit_ShouldThrow()
-    {
-        var user = AiChatUser.Create(UserId.New());
-
-        user.IncrementActiveConversations();
-        user.IncrementActiveConversations();
-
-        await Assert.That(user.IncrementActiveConversations)
-            .Throws<DomainException>()
-            .WithMessage($"User has reached the maximum number of active conversations ({user.ConversationsLimit}).");
+        await Assert.That(user.CanStartConversation(activeConversations)).IsEqualTo(expected);
     }
 }

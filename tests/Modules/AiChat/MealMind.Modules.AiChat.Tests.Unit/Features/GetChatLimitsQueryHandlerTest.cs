@@ -16,15 +16,16 @@ public class GetChatLimitsQueryHandlerTest
     public async Task Handle_FreePlan_ShouldAllowNewConversationOnlyBelowLimit(int activeConversations, bool canStart)
     {
         var user = AiChatUser.Create(UserId.New());
-        for (var i = 0; i < activeConversations; i++)
-            user.IncrementActiveConversations();
 
         var userServiceMock = new Mock<IUserService>();
         userServiceMock.Setup(x => x.UserId).Returns(user.Id);
         var repositoryMock = new Mock<IAiChatUserRepository>();
         repositoryMock.Setup(x => x.GetByUserIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
 
-        var result = await new GetChatLimitsQuery.Handler(repositoryMock.Object, userServiceMock.Object)
+        var conversationRepositoryMock = new Mock<IConversationRepository>();
+        conversationRepositoryMock.Setup(x => x.CountAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(activeConversations);
+
+        var result = await new GetChatLimitsQuery.Handler(repositoryMock.Object, conversationRepositoryMock.Object, userServiceMock.Object)
             .Handle(new GetChatLimitsQuery(), CancellationToken.None);
 
         await Assert.That(result.Value).IsEqualTo(new ChatLimitsDto(activeConversations, 2, canStart));

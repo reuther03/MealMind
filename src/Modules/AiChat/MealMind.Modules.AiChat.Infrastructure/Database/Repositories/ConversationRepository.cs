@@ -21,4 +21,13 @@ internal class ConversationRepository : Repository<Conversation, AiChatDbContext
             .Include(x => x.ChatMessages)
             .Where(x => x.UserId == UserId.From(aiChatUserId))
             .FirstOrDefaultAsync(x => x.Id == ConversationId.From(id), cancellationToken);
+
+    public async Task<int> CountAsync(UserId userId, CancellationToken cancellationToken = default)
+        => await _dbContext.ChatConversations.CountAsync(x => x.UserId == userId, cancellationToken);
+
+    // One SQL DELETE with the owner in the condition; the database removes the messages (cascade).
+    public async Task<bool> DeleteAsync(UserId userId, ConversationId id, CancellationToken cancellationToken = default)
+        => await _dbContext.ChatConversations
+            .Where(x => x.Id == id && x.UserId == userId)
+            .ExecuteDeleteAsync(cancellationToken) > 0;
 }

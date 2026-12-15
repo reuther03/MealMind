@@ -1,5 +1,4 @@
-﻿using MealMind.Shared.Abstractions.Exception;
-using MealMind.Shared.Abstractions.Kernel.Primitives;
+﻿using MealMind.Shared.Abstractions.Kernel.Primitives;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects.Enums;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects.Ids;
 
@@ -8,7 +7,6 @@ namespace MealMind.Modules.AiChat.Domain.AiChatUser;
 public class AiChatUser : AggregateRoot<UserId>
 {
     public SubscriptionTier Tier { get; private set; }
-    public int ActiveConversations { get; private set; }
     public int ConversationsLimit { get; private set; }
     public int ConversationsMessagesHistoryDaysLimit { get; private set; }
     public int DocumentsLimit { get; private set; }
@@ -20,8 +18,6 @@ public class AiChatUser : AggregateRoot<UserId>
     public DateTime StartDate { get; private set; }
     public DateTime? EndDate { get; private set; }
 
-    public bool CanStartConversation => ActiveConversations < ConversationsLimit;
-
     private AiChatUser()
     {
     }
@@ -29,7 +25,6 @@ public class AiChatUser : AggregateRoot<UserId>
     private AiChatUser(
         UserId id,
         SubscriptionTier tier,
-        int activeConversations,
         int conversationsLimit,
         int conversationsMessagesHistoryDaysLimit,
         int documentsLimit,
@@ -43,7 +38,6 @@ public class AiChatUser : AggregateRoot<UserId>
         : base(id)
     {
         Tier = tier;
-        ActiveConversations = activeConversations;
         ConversationsLimit = conversationsLimit;
         ConversationsMessagesHistoryDaysLimit = conversationsMessagesHistoryDaysLimit;
         DocumentsLimit = documentsLimit;
@@ -60,7 +54,6 @@ public class AiChatUser : AggregateRoot<UserId>
         => new(
             userId,
             SubscriptionTier.Free,
-            0,
             2,
             7,
             1,
@@ -71,14 +64,8 @@ public class AiChatUser : AggregateRoot<UserId>
             0,
             DateTime.UtcNow);
 
-    public void IncrementActiveConversations()
-    {
-        if (!CanStartConversation)
-            throw new DomainException($"User has reached the maximum number of active conversations ({ConversationsLimit}).");
-
-        ActiveConversations++;
-    }
-
+    public bool CanStartConversation(int activeConversations)
+        => activeConversations < ConversationsLimit;
 
     public void ChangeTier(SubscriptionTier tier)
     {

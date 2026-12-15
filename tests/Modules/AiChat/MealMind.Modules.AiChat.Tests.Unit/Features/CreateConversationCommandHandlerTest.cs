@@ -71,7 +71,6 @@ public class CreateConversationCommandHandlerTest
 
         await Assert.That(result.IsSuccess).IsTrue();
         await Assert.That(_aiUsageLimiter.Calls).IsEquivalentTo([(_aiUser.Id, SubscriptionTier.Free, AiUsageKind.Chat)]);
-        await Assert.That(_aiUser.ActiveConversations).IsEqualTo(1);
         // The service adds the question itself, so a history with it would be paid for twice.
         _aiChatServiceMock.Verify(x => x.GenerateStructuredResponseAsync("How much protein?", It.IsAny<string>(),
             It.Is<List<ChatMessageContent>>(history => history.Count == 0), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -91,7 +90,21 @@ public class CreateConversationCommandHandlerTest
         await Assert.That(result.IsSuccess).IsFalse();
         await Assert.That(result.Message).IsEqualTo(FakeAiUsageLimiter.LimitMessage);
         _aiChatServiceMock.VerifyNoOtherCalls();
-        await AssertNothingSavedAsync();
+        AssertNothingSaved();
+    }
+
+    [Test]
+    public async Task Handle_WhenConversationsLimitReached_ShouldNotTakePlaceInDailyLimit()
+    {
+        _conversationRepositoryMock
+            .Setup(x => x.CountAsync(_aiUser.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(_aiUser.ConversationsLimit);
+
+        var result = await _handler.Handle(new CreateConversationCommand("How much protein?"), CancellationToken.None);
+
+        await Assert.That(result.Message).IsEqualTo("Active conversations limit exceeded.");
+        await Assert.That(_aiUsageLimiter.Calls).IsEmpty();
+        AssertNothingSaved();
     }
 
     [Test]
@@ -102,7 +115,7 @@ public class CreateConversationCommandHandlerTest
         await Assert.That(async () => await _handler.Handle(new CreateConversationCommand("How much protein?"), CancellationToken.None))
             .Throws<InvalidOperationException>();
 
-        await AssertNothingSavedAsync();
+        AssertNothingSaved();
     }
 
     [Test]
@@ -114,7 +127,7 @@ public class CreateConversationCommandHandlerTest
 
         await Assert.That(result.StatusCode).IsEqualTo(400);
         await Assert.That(_aiUsageLimiter.Calls).IsEmpty();
-        await AssertNothingSavedAsync();
+        AssertNothingSaved();
     }
 
     private void SetupDocuments(params RagDocument[] documents)
@@ -126,9 +139,8 @@ public class CreateConversationCommandHandlerTest
         => _aiChatServiceMock.Setup(x => x.GenerateStructuredResponseAsync(It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<List<ChatMessageContent>>(), _aiUser.ResponseTokensLimit, It.IsAny<CancellationToken>()));
 
-    private async Task AssertNothingSavedAsync()
+    private void AssertNothingSaved()
     {
-        await Assert.That(_aiUser.ActiveConversations).IsEqualTo(0);
         _conversationRepositoryMock.Verify(x => x.AddAsync(It.IsAny<Conversation>(), It.IsAny<CancellationToken>()), Times.Never);
         _unitOfWorkMock.Verify(x => x.CommitAsync(It.IsAny<CancellationToken>()), Times.Never);
     }

@@ -20,9 +20,6 @@ public class AiChatUserConfiguration : IEntityTypeConfiguration<AiChatUser>
             .HasConversion<string>()
             .IsRequired();
 
-        builder.Property(u => u.ActiveConversations)
-            .IsRequired();
-
         builder.Property(u => u.ConversationsLimit)
             .IsRequired();
 

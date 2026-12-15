@@ -54,7 +54,8 @@ public record CreateConversationCommand(string Prompt) : ICommand<StructuredResp
             if (aiUser is null)
                 return Result<StructuredResponse>.NotFound("user not found.");
 
-            if (!aiUser.CanStartConversation)
+            var activeConversations = await _conversationRepository.CountAsync(aiUser.Id, cancellationToken);
+            if (!aiUser.CanStartConversation(activeConversations))
             {
                 return Result<StructuredResponse>.BadRequest("Active conversations limit exceeded.");
             }
@@ -106,9 +107,6 @@ public record CreateConversationCommand(string Prompt) : ICommand<StructuredResp
             conversation.AddMessage(assistantMessage);
 
             conversation.SetTitle(response.Title);
-
-            // Only after a successful answer: nothing ever lowers this counter, so a failed call must not use up a conversation.
-            aiUser.IncrementActiveConversations();
 
             await _conversationRepository.AddAsync(conversation, cancellationToken);
             await _unitOfWork.CommitAsync(cancellationToken);

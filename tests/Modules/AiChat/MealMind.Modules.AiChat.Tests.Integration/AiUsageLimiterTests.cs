@@ -254,7 +254,7 @@ public sealed class AiUsageLimiterTests
         var user = AiChatUser.Create(userId);
         dbContext.AiChatUsers.Add(user);
         await dbContext.SaveChangesAsync();
-        user.IncrementActiveConversations();
+        user.ChangeTier(SubscriptionTier.Standard);
 
         var limiter = new AiUsageLimiter(dbContext, Options.Create(new ConfigOptions { DailyCallsLimit = AppLimit }));
         var result = await limiter.ExecuteAsync(userId, SubscriptionTier.Free, AiUsageKind.Chat, SuccessfulCall);
@@ -262,7 +262,7 @@ public sealed class AiUsageLimiterTests
         await Assert.That(result.IsSuccess).IsTrue();
         await using var readContext = _harness.CreateDbContext();
         var persistedUser = await readContext.AiChatUsers.AsNoTracking().SingleAsync();
-        await Assert.That(persistedUser.ActiveConversations).IsEqualTo(0);
+        await Assert.That(persistedUser.Tier).IsEqualTo(SubscriptionTier.Free);
         await AssertUsageAsync(userId, AiUsageKind.Chat, 1, 1);
     }
 

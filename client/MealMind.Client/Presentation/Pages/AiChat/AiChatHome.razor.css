@@ -17,8 +17,40 @@
     gap: var(--space-2);
 }
 
+.conversation-row {
+    display: flex;
+    align-items: stretch;
+    gap: var(--space-2);
+}
+
+.conversation-delete {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 44px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text-tertiary);
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.conversation-delete:hover:not(:disabled) {
+    border-color: var(--error);
+    color: var(--error);
+}
+
+.conversation-delete:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
 .conversation-card {
     display: block;
+    flex: 1;
+    min-width: 0;
     background: var(--bg-elevated);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);

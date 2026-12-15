@@ -30,9 +30,6 @@ namespace MealMind.Modules.AiChat.Infrastructure.Database.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<int>("ActiveConversations")
-                        .HasColumnType("integer");
-
                     b.Property<bool>("CanExportData")
                         .HasColumnType("boolean");
 

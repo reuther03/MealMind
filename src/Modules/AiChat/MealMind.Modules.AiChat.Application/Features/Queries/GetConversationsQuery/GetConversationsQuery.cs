@@ -30,15 +30,19 @@ public record GetConversationsQuery(int Page = 1) : IQuery<PaginatedList<Convers
             if (user is null)
                 return Result.BadRequest<PaginatedList<ConversationDto>>("User not found.");
 
-            var conversationsDto = await _dbContext.ChatConversations
-                .Where(x => x.UserId == user.Id)
+            var conversations = _dbContext.ChatConversations.Where(x => x.UserId == user.Id);
+            var totalCount = await conversations.CountAsync(cancellationToken);
+
+            var conversationsDto = await conversations
+                .OrderByDescending(x => x.LastUsedAt)
+                .ThenBy(x => x.Id)
                 .Skip((query.Page - 1) * 10)
-                .Take(10 + 1)
+                .Take(10)
                 .Select(ConversationMapper.Projection)
                 .ToListAsync(cancellationToken);
 
             return PaginatedList<ConversationDto>
-                .Create(query.Page, 10, conversationsDto.Count, conversationsDto.Take(10).ToList());
+                .Create(query.Page, 10, totalCount, conversationsDto);
         }
     }
 }

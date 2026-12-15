@@ -11,11 +11,13 @@ public record GetChatLimitsQuery : IQuery<ChatLimitsDto>
     public sealed class Handler : IQueryHandler<GetChatLimitsQuery, ChatLimitsDto>
     {
         private readonly IAiChatUserRepository _aiChatUserRepository;
+        private readonly IConversationRepository _conversationRepository;
         private readonly IUserService _userService;
 
-        public Handler(IAiChatUserRepository aiChatUserRepository, IUserService userService)
+        public Handler(IAiChatUserRepository aiChatUserRepository, IConversationRepository conversationRepository, IUserService userService)
         {
             _aiChatUserRepository = aiChatUserRepository;
+            _conversationRepository = conversationRepository;
             _userService = userService;
         }
 
@@ -28,7 +30,10 @@ public record GetChatLimitsQuery : IQuery<ChatLimitsDto>
             if (user is null)
                 return Result<ChatLimitsDto>.NotFound("AI Chat user not found.");
 
-            return Result<ChatLimitsDto>.Ok(new ChatLimitsDto(user.ActiveConversations, user.ConversationsLimit, user.CanStartConversation));
+            var activeConversations = await _conversationRepository.CountAsync(user.Id, cancellationToken);
+
+            return Result<ChatLimitsDto>.Ok(new ChatLimitsDto(activeConversations, user.ConversationsLimit,
+                user.CanStartConversation(activeConversations)));
         }
     }
 }
