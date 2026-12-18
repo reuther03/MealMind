@@ -1,25 +1,26 @@
 @page "/ai-chat/new"
-@using MealMind.Client.Infrastructure.Abstractions
 @using MealMind.Shared.Contracts.Dto.AiChat
 @inject IApiClient ApiClient
 @inject NavigationManager Navigation
 
+<PageTitle>New Chat · MealMind</PageTitle>
+
 <div class="chat-page">
-    <div class="chat-header">
-        <a href="/ai-chat/" class="back-btn">← Back</a>
-        <h2 class="chat-title">New Chat</h2>
-    </div>
+    <PageHeader Title="New Chat" BackHref="/ai-chat"/>
 
-    @if (_errorMessage is not null)
-    {
-        <div class="alert alert-error">@_errorMessage</div>
-    }
+    <ErrorAlert Message="@_errorMessage" OnDismiss="() => _errorMessage = null"/>
 
-    <div class="new-chat-content">
-        <div class="new-chat-intro">
-            <h3>Start a conversation</h3>
-            <p class="text-muted">Ask me anything about nutrition, diet plans, or healthy eating.</p>
-        </div>
+    <div class="new-chat-content @(_pendingPrompt is not null ? "sending" : null)">
+        @if (_pendingPrompt is not null)
+        {
+            <PendingExchange Prompt="@_pendingPrompt"/>
+        }
+        else
+        {
+            <EmptyState IconName="message-circle"
+                        Title="Start a conversation"
+                        Text="Ask anything about nutrition, meal ideas, or macro targets."/>
+        }
     </div>
 
     <div class="prompt-area">
@@ -27,12 +28,21 @@
             <input type="text"
                    class="prompt-input"
                    @bind="_prompt"
+                   @bind:event="oninput"
+                   @onkeydown="HandleKeyDown"
                    placeholder="Type your first message..."
                    maxlength="1000"
                    disabled="@_isSubmitting"/>
-            <button class="send-btn" @onclick="CreateChat"
+            <button type="button" class="send-btn" aria-label="Send message" @onclick="CreateChat"
                     disabled="@(_isSubmitting || string.IsNullOrWhiteSpace(_prompt))">
-                @(_isSubmitting ? "..." : "Send")
+                @if (_isSubmitting)
+                {
+                    <span class="loading"></span>
+                }
+                else
+                {
+                    <Icon Name="send" Size="18"/>
+                }
             </button>
         </div>
     </div>
@@ -43,48 +53,58 @@
     private string? _errorMessage;
     private bool _isSubmitting;
 
-    private StructuredResponse? _response;
+    /// <summary>First message, shown immediately while the conversation is being created.</summary>
+    private string? _pendingPrompt;
+
+    // Home and bookmarks link straight here; the chat list explains the limit.
+    protected override async Task OnInitializedAsync()
+    {
+        var limits = await ApiClient.GetAsync<ChatLimitsDto>($"{IApiClient.AiChatModulePrefix}/chat-limits");
+
+        if (limits.Value is { CanStartConversation: false })
+            Navigation.NavigateTo("/ai-chat", replace: true);
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !_isSubmitting && !string.IsNullOrWhiteSpace(_prompt))
+            await CreateChat();
+    }
 
     private async Task CreateChat()
     {
-        if (string.IsNullOrWhiteSpace(_prompt)) return;
+        if (string.IsNullOrWhiteSpace(_prompt) || _isSubmitting)
+            return;
+
+        var prompt = _prompt.Trim();
 
         _isSubmitting = true;
         _errorMessage = null;
+        _pendingPrompt = prompt;
+        _prompt = string.Empty;
 
         try
         {
-            var response = await ApiClient.PostAsync<StructuredResponse>($"{IApiClient.AiChatModulePrefix}/create-chat-response", new
-            {
-                Prompt = _prompt
-            });
+            var response = await ApiClient.PostAsync<StructuredResponse>(
+                $"{IApiClient.AiChatModulePrefix}/create-chat-response",
+                new { Prompt = prompt });
 
-            if (response is { IsSuccess: true, Value: not null })
+            if (response is { IsSuccess: true, Value.ConversationId: not null })
             {
-                _response = response.Value;
+                Navigation.NavigateTo($"/ai-chat/{response.Value.ConversationId}");
             }
             else
             {
-                _errorMessage = response.Message ?? "Failed to load conversation";
+                // Give the text back so the user doesn't have to retype it.
+                _prompt = prompt;
+                _pendingPrompt = null;
+                _errorMessage = response.Message ?? "Failed to start conversation.";
             }
-
-            _isSubmitting = false;
-            Navigation.NavigateTo($"/ai-chat/{_response!.ConversationId}");
-        }
-        catch (Exception e)
-        {
-            _errorMessage = $"Error: {e.Message}";
         }
         finally
         {
+            _isSubmitting = false;
         }
-
-
-        // TODO: User implements this logic
-        // 1. Call POST /aiChat-module/create-chat-response with { Prompt = _prompt }
-        // 2. On success, navigate to /ai-chat/{conversationId}
-
-        _isSubmitting = false;
     }
 
 }

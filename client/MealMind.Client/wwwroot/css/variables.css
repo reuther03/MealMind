@@ -19,6 +19,8 @@
   --success: #22c55e;
   --warning: #f59e0b;
   --error: #ef4444;
+  --success-subtle: rgba(34, 197, 94, 0.15);
+  --error-subtle: rgba(239, 68, 68, 0.15);
 
   /* Borders */
   --border: #27272a;
@@ -58,4 +60,9 @@
   --radius-md: 0.5rem;
   --radius-lg: 0.75rem;
   --radius-xl: 1rem;
+  --radius-full: 9999px;
+
+  /* App shell */
+  --topbar-height: 56px;
+  --bottom-nav-height: 64px;
 }

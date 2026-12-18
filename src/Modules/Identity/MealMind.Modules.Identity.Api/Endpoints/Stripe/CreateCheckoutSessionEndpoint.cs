@@ -18,7 +18,7 @@ public class CreateCheckoutSessionEndpoint : EndpointBase
                 })
             .RequireAuthorization()
             .WithDocumentation("Create Checkout Session",
-                "Creates a Stripe checkout session for the authenticated user based on the selected subscription tier. Returns a URL to the checkout session.",
+                "Creates a Stripe checkout session for a Free user (subscriptionTier: 1=Standard, 2=Premium). Rejected when a subscription already exists - use billing-portal. Stripe redirects back to the client /profile page.",
                 """
                 {
                   "subscriptionTier": 2

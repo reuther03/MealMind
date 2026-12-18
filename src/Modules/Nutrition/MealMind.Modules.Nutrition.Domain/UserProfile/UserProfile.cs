@@ -1,5 +1,6 @@
 ﻿using MealMind.Modules.Nutrition.Domain.Food;
 using MealMind.Modules.Nutrition.Domain.Tracking;
+using MealMind.Shared.Abstractions.Exception;
 using MealMind.Shared.Abstractions.Kernel.Primitives;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects.Enums;
@@ -41,18 +42,47 @@ public class UserProfile : AggregateRoot<UserId>
     public void AddNutritionTarget(NutritionTarget nutritionTarget)
     {
         if (_nutritionTargets.Any(x => x.ActiveDays.Any(z => nutritionTarget.ActiveDays.Select(c => c.DayOfWeek).Contains(z.DayOfWeek))))
-            throw new InvalidOperationException("A nutrition target with overlapping active days already exists.");
+            throw new DomainException("A nutrition target with overlapping active days already exists.");
 
         _nutritionTargets.Add(nutritionTarget);
+    }
+
+    public void UpdateNutritionTargetDays(Guid nutritionTargetId, List<DayOfWeek> newDays)
+    {
+        var nutritionTarget = _nutritionTargets.FirstOrDefault(x => x.Id == nutritionTargetId)
+                              ?? throw new DomainException("Nutrition target not found.");
+
+        var takenDays = _nutritionTargets
+            .Where(x => x.Id != nutritionTargetId)
+            .SelectMany(x => x.ActiveDays)
+            .Select(x => x.DayOfWeek)
+            .Intersect(newDays)
+            .ToList();
+
+        if (takenDays.Count > 0)
+            throw new DomainException($"Already used by another nutrition target: {string.Join(", ", takenDays)}.");
+
+        nutritionTarget.UpdateActiveDays(newDays);
     }
 
     public void AddFavoriteFood(FoodId foodId)
     {
         if (_favoriteFoods.Contains(foodId))
-            throw new InvalidOperationException("Food is already in favorites.");
+            throw new DomainException("Food is already in favorites.");
 
         _favoriteFoods.Add(foodId);
     }
+
+    public void RemoveFavoriteFood(FoodId foodId)
+    {
+        if (!_favoriteFoods.Remove(foodId))
+            throw new DomainException("Food is not in favorites.");
+    }
+
+    public decimal? GetCaloriesGoalFor(DayOfWeek dayOfWeek)
+        => _nutritionTargets
+            .FirstOrDefault(t => t.ActiveDays.Any(d => d.DayOfWeek == dayOfWeek))
+            ?.Calories;
 
     public void AddFavoriteMeal(Guid mealId)
     {

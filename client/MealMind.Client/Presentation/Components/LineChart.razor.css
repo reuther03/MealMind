@@ -1,0 +1,92 @@
+.line-chart {
+    position: relative;
+}
+
+.line-chart-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+
+.grid {
+    stroke: var(--border);
+    stroke-width: 1;
+}
+
+.axis-label {
+    fill: var(--text-tertiary);
+    font-size: 10px;
+}
+
+.reference {
+    stroke: var(--text-tertiary);
+    stroke-width: 1;
+}
+
+.reference-label {
+    fill: var(--text-secondary);
+    font-size: 10px;
+}
+
+.crosshair {
+    stroke: var(--border-hover);
+    stroke-width: 1;
+}
+
+.series-line {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.compact .series-line {
+    stroke-width: 1.5;
+}
+
+/* 2px ring in the card color keeps dots readable where they sit on the line */
+.series-dot {
+    fill: var(--accent);
+    stroke: var(--bg-elevated);
+    stroke-width: 2;
+}
+
+.hit {
+    fill: transparent;
+    outline: none;
+}
+
+.chart-tooltip {
+    position: absolute;
+    top: -4px;
+    transform: translate(-50%, -100%);
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-1) var(--space-2);
+    background: var(--bg-card);
+    border: 1px solid var(--border-hover);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-md);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.chart-tooltip.align-right {
+    transform: translate(-100%, -100%);
+}
+
+.chart-tooltip.align-left {
+    transform: translate(0, -100%);
+}
+
+.chart-tooltip strong {
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+}
+
+.chart-tooltip span {
+    color: var(--text-secondary);
+}

@@ -1,0 +1,175 @@
+@using MealMind.Shared.Contracts.Dto.Training
+@using MealMind.Shared.Contracts.Pagination
+@implements IDisposable
+@inject IApiClient ApiClient
+
+<div class="picker card">
+    <div class="picker-header">
+        <h2 class="picker-title">Add exercise</h2>
+        <button type="button" class="icon-btn" aria-label="Close" @onclick="OnClose">
+            <Icon Name="x" Size="18"/>
+        </button>
+    </div>
+
+    <div class="picker-search">
+        <Icon Name="search" Size="16" Class="picker-search-icon"/>
+        <input type="text" class="input picker-search-input" placeholder="Search exercises..."
+               aria-label="Search exercises"
+               @bind="_name" @bind:event="oninput" @bind:after="OnSearchChanged"/>
+    </div>
+
+    <div class="chip-row" role="group" aria-label="Exercise type">
+        @foreach (var type in Types)
+        {
+            <button type="button" class="chip @(_type == type ? "active" : null)"
+                    aria-pressed="@(_type == type ? "true" : "false")"
+                    @onclick="() => SetType(type)">
+                @(type ?? "All")
+            </button>
+        }
+    </div>
+
+    @if (_type is null or "Strength")
+    {
+        <div class="chip-row" role="group" aria-label="Muscle group">
+            @foreach (var muscle in TrainingUi.MuscleGroups)
+            {
+                <button type="button" class="chip chip-sm @(_muscle == muscle ? "active" : null)"
+                        aria-pressed="@(_muscle == muscle ? "true" : "false")"
+                        @onclick="() => SetMuscle(muscle)">
+                    @muscle
+                </button>
+            }
+        </div>
+    }
+
+    <ErrorAlert Message="@_errorMessage" OnRetry="Load"/>
+
+    @if (_isLoading)
+    {
+        <LoadingState Text="Searching..."/>
+    }
+    else if (_results.Count == 0 && _errorMessage is null)
+    {
+        <p class="text-muted text-sm text-center">No exercises match these filters.</p>
+    }
+    else
+    {
+        <div class="picker-results">
+            @foreach (var exercise in _results)
+            {
+                <button type="button" class="picker-item" disabled="@IsBusy" @onclick="() => OnSelect.InvokeAsync(exercise)">
+                    @if (!string.IsNullOrEmpty(exercise.ImageUrl))
+                    {
+                        <img src="@exercise.ImageUrl" alt="" class="picker-thumb" loading="lazy"/>
+                    }
+                    else
+                    {
+                        <span class="picker-thumb picker-thumb-empty"><Icon Name="dumbbell" Size="18"/></span>
+                    }
+                    <span class="picker-item-text">
+                        <span class="picker-item-name">@exercise.Name</span>
+                        <span class="picker-item-meta">@exercise.Type@(exercise.MuscleGroup is null ? null : $" · {exercise.MuscleGroup}")</span>
+                    </span>
+                    <Icon Name="plus" Size="18"/>
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+
+    [Parameter]
+    public EventCallback<ExerciseDto> OnSelect { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <summary>Disables the list while the parent is adding the chosen exercise.</summary>
+    [Parameter]
+    public bool IsBusy { get; set; }
+
+    private static readonly string?[] Types = [null, "Strength", "Cardio", "Other"];
+
+    private string? _name;
+    private string? _type;
+    private string? _muscle;
+
+    private List<ExerciseDto> _results = [];
+    private bool _isLoading = true;
+    private string? _errorMessage;
+    private CancellationTokenSource? _debounce;
+    private int _requestId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+    }
+
+    private async Task OnSearchChanged()
+    {
+        _debounce?.Cancel();
+        _debounce?.Dispose();
+        _debounce = new CancellationTokenSource();
+
+        try
+        {
+            await Task.Delay(300, _debounce.Token);
+            await Load();
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private async Task SetType(string? type)
+    {
+        _type = type;
+        if (type is not (null or "Strength"))
+            _muscle = null;
+        await Load();
+    }
+
+    private async Task SetMuscle(string muscle)
+    {
+        _muscle = _muscle == muscle ? null : muscle;
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        var requestId = ++_requestId;
+        _isLoading = true;
+        _errorMessage = null;
+
+        // The catalog is small (seeded base exercises + custom ones), so one page covers it.
+        var query = new List<string> { "pageSize=100" };
+        if (!string.IsNullOrWhiteSpace(_name))
+            query.Add($"name={Uri.EscapeDataString(_name.Trim())}");
+        if (_type is not null)
+            query.Add($"exerciseType={_type}");
+        if (_muscle is not null)
+            query.Add($"muscleGroup={_muscle}");
+
+        var response = await ApiClient.GetAsync<PaginatedList<ExerciseDto>>(
+            $"{TrainingUi.Api}/exercises?{string.Join("&", query)}");
+
+        if (requestId != _requestId)
+            return;
+
+        if (response is { IsSuccess: true, Value: not null })
+            _results = response.Value.Items;
+        else
+            _errorMessage = response.Message ?? "Failed to load exercises.";
+
+        _isLoading = false;
+    }
+
+    public void Dispose()
+    {
+        _debounce?.Cancel();
+        _debounce?.Dispose();
+    }
+
+}

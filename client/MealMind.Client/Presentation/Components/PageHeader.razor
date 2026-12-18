@@ -1,0 +1,48 @@
+@* Page title row: optional back link/button, title + subtitle, optional actions on the right. *@
+<header class="page-header">
+    @if (!string.IsNullOrEmpty(BackHref))
+    {
+        <a href="@BackHref" class="page-header-back" aria-label="Back">
+            <Icon Name="arrow-left" Size="20"/>
+        </a>
+    }
+    else if (OnBack.HasDelegate)
+    {
+        <button type="button" class="page-header-back" aria-label="Back" @onclick="OnBack">
+            <Icon Name="arrow-left" Size="20"/>
+        </button>
+    }
+
+    <div class="page-header-text">
+        <h1 class="page-header-title">@Title</h1>
+        @if (!string.IsNullOrEmpty(Subtitle))
+        {
+            <p class="page-header-subtitle">@Subtitle</p>
+        }
+    </div>
+
+    @if (Actions is not null)
+    {
+        <div class="page-header-actions">@Actions</div>
+    }
+</header>
+
+@code {
+
+    [Parameter, EditorRequired]
+    public string? Title { get; set; }
+
+    [Parameter]
+    public string? Subtitle { get; set; }
+
+    /// <summary>Link target for the back arrow. Takes precedence over <see cref="OnBack"/>.</summary>
+    [Parameter]
+    public string? BackHref { get; set; }
+
+    [Parameter]
+    public EventCallback OnBack { get; set; }
+
+    [Parameter]
+    public RenderFragment? Actions { get; set; }
+
+}

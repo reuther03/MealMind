@@ -25,6 +25,9 @@ public record AddFavoriteMealCommand(Guid MealId) : ICommand<bool>
 
         public async Task<Result<bool>> Handle(AddFavoriteMealCommand command, CancellationToken cancellationToken)
         {
+            if (_userService.UserId is null)
+                return Result<bool>.Unauthorized("User is not authenticated.");
+
             var user = await _userProfileRepository.GetByIdAsync(_userService.UserId, cancellationToken);
             if (user is null)
                 return Result.BadRequest<bool>("User profile not found.");

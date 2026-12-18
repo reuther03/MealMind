@@ -1,94 +1,186 @@
 ﻿@page "/nutrition"
-@using MealMind.Client.Infrastructure.Abstractions
 @using MealMind.Shared.Contracts.Dto.Nutrition
-@inject IApiClient IApiClient
+@inject IApiClient ApiClient
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
+
+<PageTitle>Nutrition · MealMind</PageTitle>
 
 <div class="nutrition-page">
     <div class="date-nav">
-        <button type="button" class="date-nav-btn" @onclick="NavigatePreviousDay">&#9664;</button>
-        <span class="date-nav-title">@_selectedDate.ToString("dddd, MMM d")</span>
-        <button type="button" class="date-nav-btn" @onclick="NavigateNextDay">&#9654;</button>
+        <button type="button" class="date-nav-btn" aria-label="Previous day" @onclick="NavigatePreviousDay">
+            <Icon Name="chevron-left" Size="20"/>
+        </button>
+        <h1 class="date-nav-title">@_selectedDate.ToString("dddd, MMM d")</h1>
+        <button type="button" class="date-nav-btn" aria-label="Next day" @onclick="NavigateNextDay">
+            <Icon Name="chevron-right" Size="20"/>
+        </button>
     </div>
 
     @if (_isLoading)
     {
-        <div class="loading-state">
-            <span class="loading"></span>
-            <span class="text-muted">Loading...</span>
-        </div>
+        <LoadingState/>
     }
     else if (_errorMessage is not null)
     {
-        <div class="alert alert-error">@_errorMessage</div>
+        <ErrorAlert Message="@_errorMessage" OnRetry="LoadDailyLog"/>
     }
     else if (_dailyLog is not null)
     {
-        <div class="nutrition-content">
-            <div class="calorie-card">
-                <div class="calorie-header">
-                    <div>
-                        <span class="calorie-current">@((int)_dailyLog.TotalCalories)</span>
-                        <span class="calorie-goal">/ @((int)_dailyLog.CaloriesGoal) cal</span>
-                    </div>
+        <div class="calorie-card">
+            <div class="calorie-header">
+                <div>
+                    <span class="calorie-current">@((int)_dailyLog.TotalCalories)</span>
+                    <span class="calorie-goal">/ @((int)_dailyLog.CaloriesGoal) cal</span>
                 </div>
-                <div class="progress-bar">
-                    <div class="progress-fill"
-                         style="width: @(Math.Min(GetCaloriePercent(), 100))%; background-color: @GetProgressBarColor()"></div>
-                </div>
+                <Icon Name="flame" Size="20" Class="calorie-icon"/>
             </div>
-
-            <div class="macro-grid">
-                <div class="macro-card">
-                    <div class="macro-label">Protein</div>
-                    <div class="macro-value">@((int)_dailyLog.TotalProteins)g</div>
-                </div>
-                <div class="macro-card">
-                    <div class="macro-label">Carbs</div>
-                    <div class="macro-value">@((int)_dailyLog.TotalCarbohydrates)g</div>
-                </div>
-                <div class="macro-card">
-                    <div class="macro-label">Fats</div>
-                    <div class="macro-value">@((int)_dailyLog.TotalFats)g</div>
-                </div>
+            <ProgressBar Value="_dailyLog.TotalCalories" Max="_dailyLog.CaloriesGoal" StatusByOverflow="true"/>
+            <div class="calorie-links">
+                <a href="/nutrition/targets">Edit goals</a>
+                <a href="/progress">Progress <Icon Name="chevron-right" Size="14"/></a>
             </div>
+        </div>
 
-            @foreach (var meal in _dailyLog.Meals)
+        <div class="macro-grid">
+            <StatCard Label="Protein" Value="@(((int)_dailyLog.TotalProteins).ToString())" Unit="g"/>
+            <StatCard Label="Carbs" Value="@(((int)_dailyLog.TotalCarbohydrates).ToString())" Unit="g"/>
+            <StatCard Label="Fats" Value="@(((int)_dailyLog.TotalFats).ToString())" Unit="g"/>
+        </div>
+
+        <div class="day-weight">
+            <span class="day-weight-label"><Icon Name="weight" Size="16"/> Weight</span>
+            @if (_isEditingWeight)
             {
-                <div class="meal-card">
-                    <div class="meal-header">
-                        <span class="meal-name">@meal.Name</span>
-                        <a href="/nutrition/food-search?mealtype=@meal.MealType&date=@_dailyLog.CurrentDate.ToString("yyyy-MM-dd")"
-                           class="meal-add-btn">+</a>
-                    </div>
-                    <div class="meal-content">
-                        @if (meal.Foods.Any())
-                        {
-                            @foreach (var food in meal.Foods)
-                            {
-                                <div class="food-item">
-                                    <span class="food-name">@food.FoodName</span>
-                                    <span class="food-calories">@((int)food.TotalCalories) cal</span>
-                                </div>
-                            }
-
-                            <div class="meal-total">Total: @((int)meal.TotalCalories) cal</div>
-                        }
-                        else
-                        {
-                            <div class="meal-empty">No foods added</div>
-                        }
-                    </div>
-                </div>
+                <input type="number" class="input day-weight-input" min="10" max="400" step="0.1" inputmode="decimal"
+                       aria-label="Weight in kg for this day" @bind="_weightInput"/>
+                <span class="text-muted text-sm">kg</span>
+                <button type="button" class="btn btn-ghost btn-sm" disabled="@_isSavingWeight"
+                        @onclick="() => _isEditingWeight = false">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" disabled="@_isSavingWeight"
+                        @onclick="SaveWeightAsync">
+                    @(_isSavingWeight ? "Saving..." : "Save")
+                </button>
+            }
+            else
+            {
+                <span class="day-weight-value">@(DayWeight is null ? "–" : $"{DayWeight:0.0} kg")</span>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="StartWeightEdit">
+                    @(DayWeight is null ? "Add" : "Edit")
+                </button>
             }
         </div>
+        <ErrorAlert Message="@_weightError" OnDismiss="() => _weightError = null"/>
+
+        <ErrorAlert Message="@_actionError" OnDismiss="() => _actionError = null"/>
+
+        @foreach (var meal in _dailyLog.Meals)
+        {
+            <div class="meal-card">
+                <div class="meal-header">
+                    <span class="meal-name">@meal.Name</span>
+                    <a href="/nutrition/food-search?mealtype=@meal.MealType&date=@_dailyLog.CurrentDate.ToString("yyyy-MM-dd")"
+                       class="meal-add-btn" aria-label="Add food to @meal.Name">
+                        <Icon Name="plus" Size="18"/>
+                    </a>
+                </div>
+                <div class="meal-content">
+                    @if (meal.Foods.Count > 0)
+                    {
+                        @foreach (var food in meal.Foods)
+                        {
+                            @if (_editingEntryId == food.Id)
+                            {
+                                <div class="food-edit">
+                                    <div class="food-edit-name">@food.FoodName</div>
+                                    <div class="food-edit-row">
+                                        <div class="food-edit-qty">
+                                            <input type="number" class="input" min="1" step="any" inputmode="decimal"
+                                                   aria-label="Quantity in grams" @bind="_editQuantity" @bind:event="oninput"/>
+                                            <span class="text-muted text-sm">g</span>
+                                        </div>
+                                        <select class="input select" aria-label="Meal" @bind="_editMealType">
+                                            @foreach (var (value, name) in NutritionUi.MealTypes)
+                                            {
+                                                <option value="@value">@name</option>
+                                            }
+                                        </select>
+                                    </div>
+                                    <ErrorAlert Message="@_entryError"/>
+                                    <div class="food-edit-actions">
+                                        <button type="button" class="btn btn-ghost btn-sm" disabled="@_isSavingEntry"
+                                                @onclick="CancelEdit">Cancel</button>
+                                        <button type="button" class="btn btn-primary btn-sm"
+                                                disabled="@(_isSavingEntry || _editQuantity is null or <= 0)"
+                                                @onclick="SaveEditAsync">
+                                            @(_isSavingEntry ? "Saving..." : "Save")
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="food-item">
+                                    <div class="food-text">
+                                        <span class="food-name">@food.FoodName</span>
+                                        <span class="food-qty">@food.QuantityInGrams.ToString("0.#") g</span>
+                                    </div>
+                                    <span class="food-calories">@((int)Math.Round(food.TotalCalories)) cal</span>
+                                    <div class="food-menu @(_menuEntryId == food.Id ? "open" : null)">
+                                        <button type="button" class="icon-btn food-menu-btn"
+                                                aria-label="@($"Options for {food.FoodName}")"
+                                                aria-haspopup="menu" aria-expanded="@(_menuEntryId == food.Id ? "true" : "false")"
+                                                @onclick="() => ToggleMenu(food.Id)">
+                                            <Icon Name="more-vertical" Size="18"/>
+                                        </button>
+                                        @if (_menuEntryId == food.Id)
+                                        {
+                                            <div class="food-menu-popup" role="menu">
+                                                <button type="button" role="menuitem" class="food-menu-item"
+                                                        @onclick="() => StartEdit(food, meal.MealType)">
+                                                    <Icon Name="pencil" Size="16"/> Edit
+                                                </button>
+                                                <button type="button" role="menuitem" class="food-menu-item danger"
+                                                        @onclick="() => DeleteEntryAsync(food)">
+                                                    <Icon Name="trash" Size="16"/> Delete
+                                                </button>
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        }
+
+                        <div class="meal-total">Total: @((int)meal.TotalCalories) cal</div>
+                    }
+                    else
+                    {
+                        <div class="meal-empty">No foods added</div>
+                    }
+                </div>
+            </div>
+        }
     }
     else
     {
-        <div class="empty-state">
-            <p class="text-muted">No daily log available.</p>
-        </div>
+        <EmptyState IconName="calendar" Title="No log for this day"
+                    Text="Daily logs start on the day you signed up. You can start one for this day to log food or weight.">
+            @if (_selectedDate <= DateOnly.FromDateTime(DateTime.Now))
+            {
+                <button type="button" class="btn btn-primary" disabled="@_isCreatingLog" @onclick="CreateDailyLogAsync">
+                    <Icon Name="plus" Size="16"/>
+                    <span>@(_isCreatingLog ? "Creating..." : "Start logging this day")</span>
+                </button>
+            }
+        </EmptyState>
     }
 </div>
+
+@if (_menuEntryId is not null)
+{
+    @* Invisible layer: a click anywhere outside the open menu closes it. *@
+    <div class="menu-backdrop" @onclick="() => _menuEntryId = null"></div>
+}
 
 @code {
 
@@ -97,72 +189,241 @@
 
     private DailyLogDto? _dailyLog;
     private DateOnly _selectedDate;
+    private DateOnly? _loadedDate;
+    private int _requestId;
 
     private string? _errorMessage;
     private bool _isLoading = true;
 
-    protected override async Task OnInitializedAsync()
+    // Food entry actions (⋯ menu, inline edit)
+    private Guid? _menuEntryId;
+    private Guid? _editingEntryId;
+    private decimal? _editQuantity;
+    private int _editMealType;
+    private bool _isSavingEntry;
+    private string? _entryError;
+    private string? _actionError;
+
+    // Weight of the selected day
+    private bool _isEditingWeight;
+    private decimal? _weightInput;
+    private bool _isSavingWeight;
+    private string? _weightError;
+
+    private bool _isCreatingLog;
+
+    // Older logs store 0 for "not weighed".
+    private decimal? DayWeight => _dailyLog?.CurrentWeight is > 0 ? _dailyLog.CurrentWeight : null;
+
+    // The selected day lives in the URL (?date=), so layout re-renders don't reset it
+    // and the browser back button walks through visited days.
+    protected override async Task OnParametersSetAsync()
     {
         _selectedDate = Date ?? DateOnly.FromDateTime(DateTime.Now);
-        await GetDailyLog();
+        if (_loadedDate != _selectedDate)
+            await LoadDailyLog();
     }
 
-    private async Task GetDailyLog()
+    private async Task LoadDailyLog()
     {
+        var requestId = ++_requestId;
+        var date = _selectedDate;
+
+        _loadedDate = date;
         _isLoading = true;
         _errorMessage = null;
+        _actionError = null;
+        _dailyLog = null;
+        _menuEntryId = null;
+        _editingEntryId = null;
+        _isEditingWeight = false;
+        _weightError = null;
 
+        var response = await ApiClient.GetAsync<DailyLogDto>(
+            $"{IApiClient.NutritionModulePrefix}/dailylog?date={date:yyyy-MM-dd}");
+
+        // A newer request (fast prev/next clicks) already owns the view.
+        if (requestId != _requestId)
+            return;
+
+        if (response.IsSuccess)
+            _dailyLog = response.Value;
+        // "Daily log not found..." just means the day isn't in the pre-created window - show the empty state.
+        else if (response.Message?.Contains("not found", StringComparison.OrdinalIgnoreCase) != true)
+            _errorMessage = response.Message ?? "Failed to load daily log for the selected date.";
+
+        _isLoading = false;
+    }
+
+    /// <summary>Reloads the current day in place (no loading flash) after an edit or delete.</summary>
+    private async Task RefreshDailyLogAsync()
+    {
+        // A full load in progress (e.g. the user switched days) brings fresh data anyway.
+        if (_isLoading)
+            return;
+
+        // Doesn't take a new request id: if a full load starts meanwhile, this result is dropped
+        // and the load keeps ownership of the view (and of the loading flag).
+        var requestId = _requestId;
+        var date = _selectedDate;
+        var response = await ApiClient.GetAsync<DailyLogDto>(
+            $"{IApiClient.NutritionModulePrefix}/dailylog?date={date:yyyy-MM-dd}");
+
+        if (requestId != _requestId || date != _selectedDate)
+            return;
+
+        if (response is { IsSuccess: true, Value: not null })
+            _dailyLog = response.Value;
+        else
+            _actionError = response.Message ?? "Failed to refresh the daily log.";
+    }
+
+    private void StartWeightEdit()
+    {
+        _weightInput = DayWeight;
+        _weightError = null;
+        _isEditingWeight = true;
+    }
+
+    private async Task SaveWeightAsync()
+    {
+        if (_isSavingWeight)
+            return;
+
+        if (_weightInput is null or < 10 or > 400)
+        {
+            _weightError = "Enter a weight between 10 and 400 kg.";
+            return;
+        }
+
+        _isSavingWeight = true;
+        _weightError = null;
+
+        var response = await ApiClient.PatchAsync<bool>($"{IApiClient.NutritionModulePrefix}/daily-log/user-weight", new
+        {
+            dailyLogDate = _selectedDate,
+            currentWeight = _weightInput
+        });
+
+        _isSavingWeight = false;
+
+        if (!response.IsSuccess)
+        {
+            _weightError = response.Message ?? "Failed to save the weight.";
+            return;
+        }
+
+        _isEditingWeight = false;
+        await RefreshDailyLogAsync();
+    }
+
+    /// <summary>Days outside the pre-created window (e.g. before sign-up) get a log on request.</summary>
+    private async Task CreateDailyLogAsync()
+    {
+        if (_isCreatingLog)
+            return;
+
+        _isCreatingLog = true;
+        _errorMessage = null;
+
+        var response = await ApiClient.PostAsync<Guid>($"{IApiClient.NutritionModulePrefix}/dailylog", new
+        {
+            date = _selectedDate
+        });
+
+        _isCreatingLog = false;
+
+        if (!response.IsSuccess)
+        {
+            _errorMessage = response.Message ?? "Failed to create the daily log.";
+            return;
+        }
+
+        await LoadDailyLog();
+    }
+
+    private void ToggleMenu(Guid foodEntryId)
+        => _menuEntryId = _menuEntryId == foodEntryId ? null : foodEntryId;
+
+    private void StartEdit(FoodEntryDto food, int mealType)
+    {
+        _menuEntryId = null;
+        _editingEntryId = food.Id;
+        _editQuantity = food.QuantityInGrams;
+        _editMealType = mealType;
+        _entryError = null;
+    }
+
+    private void CancelEdit()
+    {
+        _editingEntryId = null;
+        _entryError = null;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (_editingEntryId is null || _isSavingEntry || _editQuantity is null or <= 0)
+            return;
+
+        _isSavingEntry = true;
+        _entryError = null;
+
+        // A different meal type moves the entry to that meal.
+        var response = await ApiClient.PatchAsync<bool>(
+            $"{IApiClient.NutritionModulePrefix}/dailylog/food/{_editingEntryId}",
+            new
+            {
+                dailyLogDate = _selectedDate,
+                quantityInGrams = _editQuantity,
+                mealType = _editMealType
+            });
+
+        _isSavingEntry = false;
+
+        if (!response.IsSuccess)
+        {
+            _entryError = response.Message ?? "Failed to save changes.";
+            return;
+        }
+
+        _editingEntryId = null;
+        await RefreshDailyLogAsync();
+    }
+
+    private async Task DeleteEntryAsync(FoodEntryDto food)
+    {
+        _menuEntryId = null;
+        _actionError = null;
+
+        bool confirmed;
         try
         {
-            var response = await IApiClient.GetAsync<DailyLogDto>
-                ($"{IApiClient.NutritionModulePrefix}/dailylog?date={_selectedDate:yyyy-MM-dd}");
-
-            if (response.IsSuccess)
-            {
-                _dailyLog = response.Value;
-            }
-            else
-            {
-                _errorMessage = response.Message ?? "Failed to load daily log for the selected date";
-            }
+            confirmed = await Js.InvokeAsync<bool>("confirm", $"Remove {food.FoodName} from this day?");
         }
-        catch (Exception e)
+        catch (JSException)
         {
-            _errorMessage = $"Error: {e.Message}";
+            confirmed = false;
         }
-        finally
+
+        if (!confirmed)
+            return;
+
+        var response = await ApiClient.DeleteAsync(
+            $"{IApiClient.NutritionModulePrefix}/dailylog/food/{food.Id}?date={_selectedDate:yyyy-MM-dd}");
+
+        if (!response.IsSuccess)
         {
-            _isLoading = false;
+            _actionError = response.Message ?? "Failed to remove the food.";
+            return;
         }
+
+        await RefreshDailyLogAsync();
     }
 
-    private int GetCaloriePercent()
-    {
-        if (_dailyLog?.CaloriesGoal is null or 0) return 0;
-        return (int)((_dailyLog.TotalCalories * 100) / _dailyLog.CaloriesGoal);
-    }
+    private void NavigateNextDay()
+        => Navigation.NavigateTo($"/nutrition?date={_selectedDate.AddDays(1):yyyy-MM-dd}");
 
-    private string GetProgressBarColor()
-    {
-        var percent = GetCaloriePercent();
-        return percent switch
-        {
-            > 100 => "#ef4444",
-            > 95 => "#eab308",
-            _ => "#22c55e"
-        };
-    }
-
-    private async Task NavigateNextDay()
-    {
-        _selectedDate = _selectedDate.AddDays(1);
-        await GetDailyLog();
-    }
-
-    private async Task NavigatePreviousDay()
-    {
-        _selectedDate = _selectedDate.AddDays(-1);
-        await GetDailyLog();
-    }
+    private void NavigatePreviousDay()
+        => Navigation.NavigateTo($"/nutrition?date={_selectedDate.AddDays(-1):yyyy-MM-dd}");
 
 }

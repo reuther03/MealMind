@@ -1,0 +1,125 @@
+.picker {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+    border-color: var(--accent);
+}
+
+.picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.picker-title {
+    margin: 0;
+    font-size: var(--text-base);
+}
+
+.picker-search {
+    position: relative;
+}
+
+::deep .picker-search-icon {
+    position: absolute;
+    left: var(--space-3);
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-tertiary);
+    pointer-events: none;
+}
+
+.picker-search-input {
+    padding-left: calc(var(--space-3) * 2 + 16px);
+}
+
+.chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.chip {
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-full);
+    background: var(--bg-card);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    transition: all 0.15s ease;
+}
+
+.chip-sm {
+    font-size: var(--text-xs);
+}
+
+.chip:hover {
+    border-color: var(--border-hover);
+    color: var(--text-primary);
+}
+
+.chip.active {
+    background: var(--accent-subtle);
+    border-color: var(--accent);
+    color: var(--text-primary);
+}
+
+.picker-results {
+    display: flex;
+    flex-direction: column;
+    max-height: 320px;
+    overflow-y: auto;
+    border-top: 1px solid var(--border);
+}
+
+.picker-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-primary);
+    text-align: left;
+}
+
+.picker-item:hover:not(:disabled) {
+    color: var(--accent);
+}
+
+.picker-item:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.picker-thumb {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    border-radius: var(--radius-md);
+    object-fit: cover;
+    background: var(--bg-hover);
+}
+
+.picker-thumb-empty {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-tertiary);
+}
+
+.picker-item-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.picker-item-name {
+    font-weight: var(--font-medium);
+}
+
+.picker-item-meta {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+}

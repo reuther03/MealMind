@@ -15,7 +15,11 @@ internal class ImageAnalyzeSessionRepository : Repository<ImageAnalyzeSession, A
         _dbContext = dbContext;
     }
 
-    public async Task<ImageAnalyzeSession?> GetByIdAsync(Guid sessionId, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<ImageAnalyzeSession?> GetByIdAsync(Guid sessionId, Guid userId,
+        CancellationToken cancellationToken = default)
         => await _dbContext.FoodImageAnalyzeSessions
-            .FirstOrDefaultAsync(s => s.Id == ImageAnalyzeSessionId.From(sessionId) && s.UserId == UserId.From(userId), cancellationToken);
+            .Include(s => s.ImageAnalyze)
+            .Include(s => s.Corrections)
+            .FirstOrDefaultAsync(s => s.Id == ImageAnalyzeSessionId.From(sessionId) && s.UserId == UserId.From(userId),
+                cancellationToken);
 }

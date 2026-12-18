@@ -27,8 +27,12 @@ public class TrainingPlan : AggregateRoot<TrainingPlanId>
         UserId = userId;
     }
 
-    public static TrainingPlan Create(Name name, DayOfWeek planedOn, UserId userId) =>
-        new(TrainingPlanId.New(), name, planedOn, userId);
+    public static TrainingPlan Create(Name name, DayOfWeek planedOn, UserId userId)
+    {
+        var trainingPlan = new TrainingPlan(TrainingPlanId.New(), name, planedOn, userId);
+        trainingPlan.RaiseDomainEvent(new TrainingPlanChangedDomainEvent(userId.Value, trainingPlan.Id.Value));
+        return trainingPlan;
+    }
 
     /// <summary>
     /// Takes a previous training session and creates a new one based on it.
@@ -84,4 +88,39 @@ public class TrainingPlan : AggregateRoot<TrainingPlanId>
         trainingSession.AddExercise(exercise);
         RaiseDomainEvent(new TrainingPlanChangedDomainEvent(UserId.Value, Id.Value, session.Id));
     }
+
+    public void UpdateSessionExerciseStrengthDetails(Guid sessionId, Guid exerciseId,
+        StrengthDetails details)
+    {
+        var trainingSession = _sessions.FirstOrDefault(x => x.Id == sessionId);
+        if (trainingSession == null)
+            throw new DomainException("Training session does not belong to the training plan.");
+
+        if (trainingSession.IsCompleted)
+            throw new DomainException("Cannot modify a completed training session.");
+
+        var exercise = trainingSession.Exercises.FirstOrDefault(x => x.Id == exerciseId);
+        if (exercise == null)
+            throw new DomainException("Exercise does not belong to the training session.");
+
+        exercise.UpdateStrengthDetails(details);
+        RaiseDomainEvent(new TrainingPlanChangedDomainEvent(UserId.Value, Id.Value, sessionId));
+    }
+    public void UpdateSessionCardioDetails(Guid SessionId, Guid ExerciseId, CardioDetails CardioDetails)
+    {
+        var session = _sessions.FirstOrDefault(s => s.Id == SessionId);
+        if (session is null)
+            throw new DomainException("Session not found.");
+
+        if (session.IsCompleted)
+            throw new DomainException("Cannot modify a completed training session.");
+
+        var exercise = session.Exercises.FirstOrDefault(e => e.Id == ExerciseId);
+        if (exercise is null)
+            throw new DomainException("Exercise not found in session.");
+
+        exercise.UpdateCardioDetails(CardioDetails);
+        RaiseDomainEvent(new TrainingPlanChangedDomainEvent(UserId.Value, Id.Value, SessionId));
+    }
+
 }

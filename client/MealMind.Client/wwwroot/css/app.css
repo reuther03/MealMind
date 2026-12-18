@@ -90,9 +90,9 @@
    FORM VALIDATION OVERRIDES
    ================================ */
 
+/* Valid fields keep the normal border - only errors are highlighted. */
 .valid.modified:not([type=checkbox]) {
   outline: none;
-  border-color: var(--success);
 }
 
 .invalid {

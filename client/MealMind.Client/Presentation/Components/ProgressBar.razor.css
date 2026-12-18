@@ -1,0 +1,12 @@
+.progress-track {
+    height: 8px;
+    background: var(--bg-base);
+    border-radius: var(--radius-full);
+    overflow: hidden;
+}
+
+.progress-fill {
+    height: 100%;
+    border-radius: var(--radius-full);
+    transition: width 0.25s ease, background-color 0.2s ease;
+}

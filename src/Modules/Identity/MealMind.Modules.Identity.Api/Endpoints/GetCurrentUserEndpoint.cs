@@ -18,7 +18,7 @@ internal sealed class GetCurrentUserEndpoint : EndpointBase
                 })
             .RequireAuthorization()
             .WithDocumentation("Get Current User",
-                "Returns the authenticated user's identity details (id, email, username) and current subscription tier.",
+                "Returns the authenticated user's identity details (id, email, username) and subscription: tier, Stripe status, end of the current period and whether a billing account exists.",
                 "",
                 """
                 {
@@ -26,7 +26,10 @@ internal sealed class GetCurrentUserEndpoint : EndpointBase
                     "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                     "email": "john.doe@example.com",
                     "username": "johndoe",
-                    "subscriptionTier": "Free"
+                    "subscriptionTier": "Standard",
+                    "subscriptionStatus": "active",
+                    "currentPeriodEnd": "2026-12-26T10:00:00Z",
+                    "hasBillingAccount": true
                   },
                   "isSuccess": true,
                   "statusCode": 200,

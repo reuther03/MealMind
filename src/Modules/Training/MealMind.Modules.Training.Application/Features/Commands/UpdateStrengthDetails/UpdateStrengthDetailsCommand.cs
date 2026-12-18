@@ -28,18 +28,7 @@ public record UpdateStrengthDetailsCommand(Guid PlanId, Guid SessionId, Guid Exe
             if (trainingPlan is null)
                 return Result<bool>.NotFound("Training plan not found.");
 
-            var session = trainingPlan.Sessions.FirstOrDefault(s => s.Id == command.SessionId);
-            if (session is null)
-                return Result<bool>.NotFound("Session not found.");
-
-            if (session.IsCompleted)
-                return Result<bool>.BadRequest("Cannot modify a completed training session.");
-
-            var exercise = session.Exercises.FirstOrDefault(e => e.Id == command.ExerciseId);
-            if (exercise is null)
-                return Result<bool>.NotFound("Exercise not found in session.");
-
-            exercise.UpdateStrengthDetails(command.StrengthDetails);
+            trainingPlan.UpdateSessionExerciseStrengthDetails(command.SessionId, command.ExerciseId, command.StrengthDetails);
             await _unitOfWork.CommitAsync(cancellationToken);
 
             return Result<bool>.Ok(true);

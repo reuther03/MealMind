@@ -9,4 +9,5 @@ public interface IDailyLogRepository : IRepository<DailyLog>
     Task<DailyLog?> GetByDateAsync(DateOnly date, UserId userId, CancellationToken cancellationToken = default);
     Task<Meal?> GetMealByIdAsync(Guid mealId, CancellationToken cancellationToken = default);
     Task<bool> ExistsWithDateAsync(DateOnly date, UserId userId, CancellationToken cancellationToken = default);
+    Task<List<DailyLog>> GetFromDateAsync(DateOnly fromDate, UserId userId, CancellationToken cancellationToken = default);
 }

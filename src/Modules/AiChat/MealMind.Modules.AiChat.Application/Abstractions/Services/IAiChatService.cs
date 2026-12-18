@@ -10,14 +10,14 @@ public interface IAiChatService
 {
     Task<StructuredResponse> GenerateStructuredResponseAsync(
         string userPrompt,
-        string documentsText,
+        string? documentsText,
         List<ChatMessageContent> chatMessages,
         int responseTokensLimit,
         CancellationToken cancellationToken = default);
 
     Task<StructuredResponse> GenerateStructuredResponseWithNutritionSummaryAsync(
         string userPrompt,
-        string documentsText,
+        string? documentsText,
         string nutritionSummary,
         List<ChatMessageContent> chatMessages,
         int responseTokensLimit,

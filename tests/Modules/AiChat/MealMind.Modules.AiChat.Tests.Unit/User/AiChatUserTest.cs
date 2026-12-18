@@ -1,5 +1,4 @@
 ﻿using MealMind.Modules.AiChat.Domain.AiChatUser;
-using MealMind.Shared.Abstractions.Exception;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects.Enums;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects.Ids;
 
@@ -20,10 +19,8 @@ public class AiChatUserTest
         await Assert.That(user.DocumentsLimit).IsEqualTo(1);
         await Assert.That(user.PromptTokensLimit).IsEqualTo(200);
         await Assert.That(user.ResponseTokensLimit).IsEqualTo(200);
-        await Assert.That(user.DailyPromptsLimit).IsEqualTo(10);
         await Assert.That(user.CanExportData).IsFalse();
         await Assert.That(user.CanUseAdvancedPrompts).IsFalse();
-        await Assert.That(user.DailyImageAnalysisLimit).IsEqualTo(0);
         await Assert.That(user.ImageAnalysisCorrectionPromptLimit).IsEqualTo(0);
     }
 
@@ -40,10 +37,8 @@ public class AiChatUserTest
         await Assert.That(user.DocumentsLimit).IsEqualTo(5);
         await Assert.That(user.PromptTokensLimit).IsEqualTo(500);
         await Assert.That(user.ResponseTokensLimit).IsEqualTo(500);
-        await Assert.That(user.DailyPromptsLimit).IsEqualTo(50);
         await Assert.That(user.CanExportData).IsTrue();
         await Assert.That(user.CanUseAdvancedPrompts).IsFalse();
-        await Assert.That(user.DailyImageAnalysisLimit).IsEqualTo(3);
         await Assert.That(user.ImageAnalysisCorrectionPromptLimit).IsEqualTo(3);
     }
 
@@ -60,33 +55,20 @@ public class AiChatUserTest
         await Assert.That(user.DocumentsLimit).IsEqualTo(20);
         await Assert.That(user.PromptTokensLimit).IsEqualTo(1000);
         await Assert.That(user.ResponseTokensLimit).IsEqualTo(1000);
-        await Assert.That(user.DailyPromptsLimit).IsEqualTo(-1);
         await Assert.That(user.CanExportData).IsTrue();
         await Assert.That(user.CanUseAdvancedPrompts).IsTrue();
-        await Assert.That(user.DailyImageAnalysisLimit).IsEqualTo(10);
         await Assert.That(user.ImageAnalysisCorrectionPromptLimit).IsEqualTo(10);
     }
 
     [Test]
-    public async Task IncrementActiveConversations_ValidData_ShouldIncrementActiveConversations()
+    [Arguments(0, true)]
+    [Arguments(1, true)]
+    [Arguments(2, false)]
+    [Arguments(3, false)]
+    public async Task CanStartConversation_FreeTier_ShouldAllowOnlyBelowLimit(int activeConversations, bool expected)
     {
         var user = AiChatUser.Create(UserId.New());
 
-        user.IncrementActiveConversations();
-
-        await Assert.That(user.ActiveConversations).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task IncrementActiveConversations_ExceedLimit_ShouldThrow()
-    {
-        var user = AiChatUser.Create(UserId.New());
-
-        user.IncrementActiveConversations();
-        user.IncrementActiveConversations();
-
-        await Assert.That(user.IncrementActiveConversations)
-            .Throws<DomainException>()
-            .WithMessage($"User has reached the maximum number of active conversations ({user.ConversationsLimit}).");
+        await Assert.That(user.CanStartConversation(activeConversations)).IsEqualTo(expected);
     }
 }

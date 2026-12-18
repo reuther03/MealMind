@@ -1,0 +1,115 @@
+@* Column chart with an optional goal tick per bar (inline SVG). One series - no legend. *@
+@using static MealMind.Client.Presentation.Components.ChartMath
+
+@if (Bars.Count > 0)
+{
+    <div class="bar-chart" @onmouseleave="() => _hover = null">
+        <svg viewBox="0 0 @Width @Height" class="bar-chart-svg" role="group" aria-label="@AriaLabel">
+            @* <text> is wrapped in <g>: directly inside a Razor code block it would be parsed as Razor's own <text> tag. *@
+            @foreach (var tick in _yTicks)
+            {
+                <g>
+                    <line x1="@F(PadLeft)" x2="@F(Width - PadRight)" y1="@F(Y(tick))" y2="@F(Y(tick))" class="grid"/>
+                    <text x="@F(PadLeft - 6)" y="@F(Y(tick) + 4)" text-anchor="end" class="axis-label">@FormatTick(tick)</text>
+                </g>
+            }
+
+            @for (var i = 0; i < Bars.Count; i++)
+            {
+                var index = i;
+                var bar = Bars[i];
+                var slotX = PadLeft + i * SlotWidth;
+                var barX = slotX + (SlotWidth - BarWidth) / 2;
+
+                @if (bar.Value > 0)
+                {
+                    <path d="@BarPath(barX, (double)bar.Value)" class="bar @(_hover == i ? "hovered" : null)"/>
+                }
+
+                @if (bar.Goal is { } goal && goal > 0)
+                {
+                    <line x1="@F(barX - 4)" x2="@F(barX + BarWidth + 4)" y1="@F(Y((double)goal))" y2="@F(Y((double)goal))" class="goal-tick"/>
+                }
+
+                <g>
+                    <text x="@F(slotX + SlotWidth / 2)" y="@F(Height - 6)" text-anchor="middle" class="axis-label">@bar.Label</text>
+                </g>
+
+                <rect x="@F(slotX)" y="@F(PadTop)" width="@F(SlotWidth)" height="@F(Height - PadTop - PadBottom)"
+                      class="hit" tabindex="0" aria-label="@bar.Tooltip"
+                      @onmouseenter="() => _hover = index" @onfocus="() => _hover = index" @onblur="() => _hover = null"/>
+            }
+        </svg>
+
+        @if (_hover is { } h)
+        {
+            var ratio = (PadLeft + (h + 0.5) * SlotWidth) / Width;
+            <div class="chart-tooltip @(ratio > 0.7 ? "align-right" : ratio < 0.3 ? "align-left" : null)"
+                 style="left: @F(ratio * 100)%;">
+                @Bars[h].Tooltip
+            </div>
+        }
+    </div>
+}
+
+@code {
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<BarDatum> Bars { get; set; } = [];
+
+    [Parameter]
+    public int Height { get; set; } = 180;
+
+    [Parameter]
+    public string AriaLabel { get; set; } = "Chart";
+
+    private const int Width = 320;
+    private const double PadLeft = 40;
+    private const double PadRight = 8;
+    private const double PadTop = 12;
+    private const double PadBottom = 22;
+    private const double CornerRadius = 4;
+
+    private double _yMax = 1;
+    private List<double> _yTicks = [];
+    private int? _hover;
+
+    private double SlotWidth => (Width - PadLeft - PadRight) / Math.Max(1, Bars.Count);
+    private double BarWidth => Math.Min(24, SlotWidth * 0.6);
+
+    protected override void OnParametersSet()
+    {
+        if (Bars.Count == 0)
+            return;
+
+        var max = Bars.Max(b => Math.Max((double)b.Value, (double)(b.Goal ?? 0)));
+        var step = NiceStep(Math.Max(max, 1), 4);
+        _yMax = Math.Ceiling(Math.Max(max, 1) / step) * step;
+
+        _yTicks = [];
+        for (var tick = 0d; tick <= _yMax + step / 2; tick += step)
+            _yTicks.Add(tick);
+
+        if (_hover >= Bars.Count)
+            _hover = null;
+    }
+
+    private double Y(double value)
+        => PadTop + (_yMax - value) / _yMax * (Height - PadTop - PadBottom);
+
+    /// <summary>Column with a rounded data end (top) and a square base.</summary>
+    private string BarPath(double x, double value)
+    {
+        var top = Y(value);
+        var bottom = Y(0);
+        var r = Math.Min(CornerRadius, Math.Min(BarWidth / 2, bottom - top));
+        var right = x + BarWidth;
+
+        return $"M{F(x)},{F(bottom)} V{F(top + r)} Q{F(x)},{F(top)} {F(x + r)},{F(top)} " +
+               $"H{F(right - r)} Q{F(right)},{F(top)} {F(right)},{F(top + r)} V{F(bottom)} Z";
+    }
+
+    private static string FormatTick(double value)
+        => value >= 10000 ? $"{value / 1000:0.#}K" : value.ToString("#,0");
+
+}

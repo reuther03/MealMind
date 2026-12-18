@@ -7,8 +7,9 @@ using MealMind.Shared.Events.AiChat;
 
 namespace MealMind.Modules.AiChat.Application.Features.Commands.SaveFoodAnalyzeCommand;
 
+// SessionId is a plain Guid: the ImageAnalyzeSessionId value object has no JSON converter, so it could not be bound from the body.
 public record SaveFoodAnalyzeCommand(
-    ImageAnalyzeSessionId SessionId,
+    Guid SessionId,
     Guid? CorrectionId,
     EstimationMode EstimationMode,
     DateOnly LogDate,
@@ -21,19 +22,36 @@ public record SaveFoodAnalyzeCommand(
         private readonly IImageAnalyzeRepository _imageAnalyzeRepository;
         private readonly IUserService _userService;
         private readonly IOutboxService _outboxService;
+        private readonly IUnitOfWork _unitOfWork;
 
         public Handler(IAiChatUserRepository userRepository, IImageAnalyzeRepository imageAnalyzeRepository, IUserService userService,
-            IOutboxService outboxService)
+            IOutboxService outboxService, IUnitOfWork unitOfWork)
         {
             _userRepository = userRepository;
             _imageAnalyzeRepository = imageAnalyzeRepository;
             _userService = userService;
             _outboxService = outboxService;
+            _unitOfWork = unitOfWork;
         }
 
 
         public async Task<Result<bool>> Handle(SaveFoodAnalyzeCommand command, CancellationToken cancellationToken)
         {
+            if (!Enum.IsDefined(command.EstimationMode))
+                return Result<bool>.BadRequest("Invalid estimation mode.");
+
+            // Nutrition MealType: Breakfast = 0 ... Other = 4.
+            if (command.MealType is < 0 or > 4)
+                return Result<bool>.BadRequest("Invalid meal type.");
+
+            // Nutrition creates a missing daily log for this date, so keep the same range as POST /dailylog.
+            var todayUtc = DateOnly.FromDateTime(DateTime.UtcNow);
+            if (command.LogDate > todayUtc.AddDays(1) || command.LogDate < todayUtc.AddYears(-5))
+                return Result<bool>.BadRequest("Log date must be between 5 years ago and today.");
+
+            if (_userService.UserId is null)
+                return Result<bool>.Unauthorized("User is not authenticated.");
+
             var user = await _userRepository.GetByUserIdAsync(_userService.UserId, cancellationToken);
             if (user is null)
                 return Result<bool>.NotFound("AI Chat user not found.");
@@ -68,6 +86,13 @@ public record SaveFoodAnalyzeCommand(
                 command.EstimationMode,
                 imageAnalyze.FatMin,
                 imageAnalyze.FatMax);
+
+            // Marked first, so saving the same result again is rejected. The commit result is checked:
+            // without it a failed save would still send the event and the result could be logged twice.
+            imageAnalyze.MarkAsSaved();
+            var commit = await _unitOfWork.CommitAsync(cancellationToken);
+            if (!commit.IsSuccess)
+                return Result<bool>.InternalServerError("Failed to save the analysis. Please try again.");
 
             await _outboxService.SaveAsync(
                 new ImageAnalyzeCreatedEvent(

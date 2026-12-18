@@ -17,7 +17,7 @@ public class FoodEntryConfiguration : IEntityTypeConfiguration<FoodEntry>
             .ValueGeneratedNever();
 
         builder.Property(x => x.FoodId)
-            .HasConversion(x => x.Value, x => FoodId.From(x))
+            .HasConversion(x => x!.Value, x => FoodId.From(x))
             .ValueGeneratedNever()
             .IsRequired(false);
 

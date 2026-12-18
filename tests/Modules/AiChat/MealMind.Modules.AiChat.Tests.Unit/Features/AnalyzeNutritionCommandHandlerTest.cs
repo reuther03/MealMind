@@ -2,8 +2,10 @@ using MealMind.Modules.AiChat.Application.Abstractions.Database;
 using MealMind.Modules.AiChat.Application.Abstractions.Services;
 using MealMind.Modules.AiChat.Application.Features.Commands.AnalyzeNutritionCommand;
 using MealMind.Modules.AiChat.Domain.AiChatUser;
+using MealMind.Modules.AiChat.Domain.AiUsage;
 using MealMind.Modules.AiChat.Domain.Conversation;
 using MealMind.Modules.AiChat.Domain.Rag;
+using MealMind.Shared.Abstractions.Kernel.ValueObjects.Enums;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects.Ids;
 using MealMind.Shared.Abstractions.Services;
 using MealMind.Shared.Contracts.Dto.AiChat;
@@ -24,6 +26,7 @@ public class AnalyzeNutritionCommandHandlerTest
     private readonly Mock<IEmbeddingService> _embeddingServiceMock;
     private readonly Mock<IAiChatService> _aiChatServiceMock;
     private readonly Mock<IUnitOfWork> _unitOfWorkMock;
+    private readonly FakeAiUsageLimiter _aiUsageLimiter = new();
     private readonly AnalyzeNutritionCommand.Handler _handler;
 
     public AnalyzeNutritionCommandHandlerTest()
@@ -45,7 +48,8 @@ public class AnalyzeNutritionCommandHandlerTest
             _userServiceMock.Object,
             _embeddingServiceMock.Object,
             _aiChatServiceMock.Object,
-            _unitOfWorkMock.Object);
+            _unitOfWorkMock.Object,
+            _aiUsageLimiter);
     }
 
     [Test]
@@ -79,7 +83,7 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(aiUser);
         _conversationRepositoryMock
-            .Setup(x => x.GetByIdAsync(conversationId, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetByIdAsync(aiUser.Id, conversationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Conversation)null!);
 
         var command = new AnalyzeNutritionCommand(conversationId, "What should I eat?");
@@ -93,23 +97,32 @@ public class AnalyzeNutritionCommandHandlerTest
     }
 
     [Test]
-    public async Task Handle_WhenDailyPromptsLimitExceeded_ShouldReturnBadRequest()
+    public async Task Handle_WhenDailyLimitReached_ShouldNotCallAiOrSaveConversation()
     {
         var userId = UserId.New();
         var aiUser = AiChatUser.Create(userId);
-        // Free tier has DailyPromptsLimit = 10; simulate count at limit
-        var conversation = Conversation.Create(userId);
+        var conversation = BuildConversationWithAssistantMessage(userId);
+        var embedding = new Vector(new float[768]);
+        var ragDoc = RagDocument.Create("title", "some content", embedding, 0, Guid.NewGuid());
+        _aiUsageLimiter.LimitReached = true;
 
         _userServiceMock.Setup(x => x.UserId).Returns(userId);
         _aiChatUserRepositoryMock
             .Setup(x => x.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(aiUser);
         _conversationRepositoryMock
-            .Setup(x => x.GetByIdAsync(conversation.Id, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetByIdAsync(aiUser.Id, conversation.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(conversation);
-        _conversationRepositoryMock
-            .Setup(x => x.GetUserDailyConversationPromptsCountAsync(aiUser.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(10); // equals DailyPromptsLimit (10) for Free tier
+
+        _nutritionSummaryServiceMock
+            .Setup(x => x.BuildSummaryAsync(aiUser.Id, It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("summary");
+        _embeddingServiceMock
+            .Setup(x => x.GenerateQueryEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(embedding);
+        _documentRepositoryMock
+            .Setup(x => x.GetRelevantDocumentsAsync(It.IsAny<IEnumerable<float>>(), It.IsAny<int>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<RagDocument> { ragDoc });
 
         var command = new AnalyzeNutritionCommand(conversation.Id, "What should I eat?");
 
@@ -117,7 +130,12 @@ public class AnalyzeNutritionCommandHandlerTest
 
         await Assert.That(result.IsSuccess).IsFalse();
         await Assert.That(result.StatusCode).IsEqualTo(400);
-        await Assert.That(result.Message).IsEqualTo("Daily prompts limit exceeded.");
+        await Assert.That(result.Message).IsEqualTo(FakeAiUsageLimiter.LimitMessage);
+        await Assert.That(_aiUsageLimiter.Calls).IsEquivalentTo([(userId, SubscriptionTier.Free, AiUsageKind.Chat)]);
+        await Assert.That(conversation.ChatMessages.Count).IsEqualTo(1);
+        _aiChatServiceMock.VerifyNoOtherCalls();
+        _conversationRepositoryMock.Verify(x => x.GetByIdAsync(aiUser.Id, conversation.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _conversationRepositoryMock.VerifyNoOtherCalls();
         _unitOfWorkMock.Verify(x => x.CommitAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -136,11 +154,8 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(aiUser);
         _conversationRepositoryMock
-            .Setup(x => x.GetByIdAsync(conversation.Id, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetByIdAsync(aiUser.Id, conversation.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(conversation);
-        _conversationRepositoryMock
-            .Setup(x => x.GetUserDailyConversationPromptsCountAsync(aiUser.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(0);
 
         var command = new AnalyzeNutritionCommand(conversation.Id, longPrompt);
 
@@ -153,7 +168,7 @@ public class AnalyzeNutritionCommandHandlerTest
     }
 
     [Test]
-    public async Task Handle_WhenNoRelevantDocumentsFound_ShouldReturnBadRequest()
+    public async Task Handle_WhenNoRelevantDocuments_ShouldStillAnalyzeReport()
     {
         var userId = UserId.New();
         var aiUser = AiChatUser.Create(userId);
@@ -165,42 +180,47 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(aiUser);
         _conversationRepositoryMock
-            .Setup(x => x.GetByIdAsync(conversation.Id, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetByIdAsync(aiUser.Id, conversation.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(conversation);
-        _conversationRepositoryMock
-            .Setup(x => x.GetUserDailyConversationPromptsCountAsync(aiUser.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(0);
         _nutritionSummaryServiceMock
             .Setup(x => x.BuildSummaryAsync(aiUser.Id, It.IsAny<int?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync("summary");
         _embeddingServiceMock
-            .Setup(x => x.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GenerateQueryEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(embedding);
         _documentRepositoryMock
-            .Setup(x => x.GetRelevantDocumentsAsync(It.IsAny<IEnumerable<float>>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetRelevantDocumentsAsync(It.IsAny<IEnumerable<float>>(), It.IsAny<int>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<RagDocument>());
 
-        var command = new AnalyzeNutritionCommand(conversation.Id, "Hi");
+        var command = new AnalyzeNutritionCommand(conversation.Id, "Analyze my nutrition");
+        _aiChatServiceMock
+            .Setup(x => x.GenerateStructuredResponseWithNutritionSummaryAsync(command.Prompt, null, "summary",
+                It.IsAny<List<ChatMessageContent>>(), aiUser.ResponseTokensLimit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StructuredResponse { Title = "Raport" });
+        _unitOfWorkMock.Setup(x => x.CommitAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Result.Ok());
 
         var result = await _handler.Handle(command, CancellationToken.None);
 
-        await Assert.That(result.IsSuccess).IsFalse();
-        await Assert.That(result.StatusCode).IsEqualTo(400);
-        await Assert.That(result.Message).IsEqualTo("No relevant documents found.");
-        _unitOfWorkMock.Verify(x => x.CommitAsync(It.IsAny<CancellationToken>()), Times.Never);
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.Value!.Title).IsEqualTo("Raport");
+        await Assert.That(_aiUsageLimiter.Calls).IsEquivalentTo([(aiUser.Id, aiUser.Tier, AiUsageKind.Chat)]);
+        _unitOfWorkMock.Verify(x => x.CommitAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Test]
-    public async Task Handle_HappyPath_ShouldCallAiServiceWithNutritionSummaryAndCommitAndReturnOk()
+    public async Task Handle_HappyPath_ShouldSendTrimmedHistoryAndNutritionSummaryAndSaveResponse()
     {
         var userId = UserId.New();
         var aiUser = AiChatUser.Create(userId);
+        aiUser.ChangeTier(SubscriptionTier.Standard);
         var conversation = BuildConversationWithAssistantMessage(userId);
+        ConversationHistoryTest.AddExchange(conversation, ConversationHistoryTest.Words(2010), "Old answer");
+        ConversationHistoryTest.AddExchange(conversation, "Latest question", "Latest answer");
         var embedding = new Vector(new float[768]);
         var ragDoc = RagDocument.Create("title", "some content", embedding, 0, Guid.NewGuid());
         var aiResponse = new StructuredResponse
         {
-            Title = "Analysis",
+            Title = "Zboża",
             Paragraphs = ["You eat well."],
             KeyPoints = ["Good protein intake."]
         };
@@ -213,19 +233,16 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(aiUser);
         _conversationRepositoryMock
-            .Setup(x => x.GetByIdAsync(conversation.Id, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetByIdAsync(aiUser.Id, conversation.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(conversation);
-        _conversationRepositoryMock
-            .Setup(x => x.GetUserDailyConversationPromptsCountAsync(aiUser.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(0);
         _nutritionSummaryServiceMock
             .Setup(x => x.BuildSummaryAsync(aiUser.Id, requestedWeeks, It.IsAny<CancellationToken>()))
             .ReturnsAsync(expectedSummary);
         _embeddingServiceMock
-            .Setup(x => x.GenerateEmbeddingAsync(prompt, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GenerateQueryEmbeddingAsync(prompt, It.IsAny<CancellationToken>()))
             .ReturnsAsync(embedding);
         _documentRepositoryMock
-            .Setup(x => x.GetRelevantDocumentsAsync(It.IsAny<IEnumerable<float>>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetRelevantDocumentsAsync(It.IsAny<IEnumerable<float>>(), It.IsAny<int>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<RagDocument> { ragDoc });
         _aiChatServiceMock
             .Setup(x => x.GenerateStructuredResponseWithNutritionSummaryAsync(
@@ -245,9 +262,11 @@ public class AnalyzeNutritionCommandHandlerTest
         var result = await _handler.Handle(command, CancellationToken.None);
 
         await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(_aiUsageLimiter.Calls).IsEquivalentTo([(userId, SubscriptionTier.Standard, AiUsageKind.Chat)]);
         await Assert.That(result.StatusCode).IsEqualTo(200);
         await Assert.That(result.Value).IsNotNull();
         await Assert.That(result.Value!.ConversationId).IsEqualTo(conversation.Id.Value);
+        await Assert.That(conversation.ChatMessages[^1].Content.Contains("ż")).IsTrue();
 
         _nutritionSummaryServiceMock.Verify(
             x => x.BuildSummaryAsync(aiUser.Id, requestedWeeks, It.IsAny<CancellationToken>()),
@@ -257,63 +276,12 @@ public class AnalyzeNutritionCommandHandlerTest
                 prompt,
                 It.IsAny<string>(),
                 expectedSummary,
-                It.IsAny<List<ChatMessageContent>>(),
+                It.Is<List<ChatMessageContent>>(messages => messages.Select(x => x.Content)
+                    .SequenceEqual(new[] { "Latest question", "Latest answer" })),
                 aiUser.ResponseTokensLimit,
                 It.IsAny<CancellationToken>()),
             Times.Once);
         _unitOfWorkMock.Verify(x => x.CommitAsync(It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Test]
-    public async Task Handle_WhenDailyPromptsLimitIsMinusOne_ShouldNotEnforceDailyLimit()
-    {
-        // Premium tier has DailyPromptsLimit = -1, meaning unlimited
-        var userId = UserId.New();
-        var aiUser = AiChatUser.Create(userId);
-        aiUser.ChangeTier(MealMind.Shared.Abstractions.Kernel.ValueObjects.Enums.SubscriptionTier.Premium);
-        var conversation = BuildConversationWithAssistantMessage(userId);
-        var embedding = new Vector(new float[768]);
-        var ragDoc = RagDocument.Create("title", "content", embedding, 0, Guid.NewGuid());
-        var aiResponse = new StructuredResponse { Title = "Result" };
-
-        _userServiceMock.Setup(x => x.UserId).Returns(userId);
-        _aiChatUserRepositoryMock
-            .Setup(x => x.GetByUserIdAsync(userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(aiUser);
-        _conversationRepositoryMock
-            .Setup(x => x.GetByIdAsync(conversation.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(conversation);
-        _conversationRepositoryMock
-            .Setup(x => x.GetUserDailyConversationPromptsCountAsync(aiUser.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(9999); // would trip the limit if DailyPromptsLimit != -1
-        _nutritionSummaryServiceMock
-            .Setup(x => x.BuildSummaryAsync(aiUser.Id, It.IsAny<int?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("summary");
-        _embeddingServiceMock
-            .Setup(x => x.GenerateEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(embedding);
-        _documentRepositoryMock
-            .Setup(x => x.GetRelevantDocumentsAsync(It.IsAny<IEnumerable<float>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<RagDocument> { ragDoc });
-        _aiChatServiceMock
-            .Setup(x => x.GenerateStructuredResponseWithNutritionSummaryAsync(
-                It.IsAny<string>(),
-                It.IsAny<string>(),
-                It.IsAny<string>(),
-                It.IsAny<List<ChatMessageContent>>(),
-                It.IsAny<int>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(aiResponse);
-        _unitOfWorkMock
-            .Setup(x => x.CommitAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Result.Ok());
-
-        var command = new AnalyzeNutritionCommand(conversation.Id, "Hi");
-
-        var result = await _handler.Handle(command, CancellationToken.None);
-
-        await Assert.That(result.IsSuccess).IsTrue();
-        await Assert.That(result.StatusCode).IsEqualTo(200);
     }
 
     // Builds a Conversation that already has one Assistant message so that

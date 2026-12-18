@@ -1,0 +1,612 @@
+@page "/training/{PlanId:guid}/session/{SessionId:guid}"
+@implements IDisposable
+@using MealMind.Shared.Contracts.Dto.Training
+@inject IApiClient ApiClient
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
+
+<PageTitle>@(_session?.Name ?? "Workout") · MealMind</PageTitle>
+
+<div class="session-page">
+    @if (_isLoading)
+    {
+        <PageHeader Title="Workout" BackHref="@TrainingUi.PlanUrl(PlanId)"/>
+        <LoadingState Text="Loading workout..."/>
+    }
+    else if (_session is null)
+    {
+        <PageHeader Title="Workout" BackHref="@TrainingUi.PlanUrl(PlanId)"/>
+        <ErrorAlert Message="@(_errorMessage ?? "Workout not found.")" OnRetry="LoadSession"/>
+    }
+    else if (_summary is not null)
+    {
+        <SessionSummary Comparison="_summary" PlanId="PlanId" SessionName="@_session.Name"/>
+    }
+    else
+    {
+        <PageHeader Title="@_session.Name" Subtitle="@Subtitle" BackHref="@TrainingUi.PlanUrl(PlanId)"/>
+
+        @if (_status == SessionStatus.InProgress)
+        {
+            <div class="session-timer" role="timer" aria-label="Workout duration">
+                <Icon Name="clock" Size="18"/>
+                <span>@TrainingUi.Duration(_session.StartedAt, null)</span>
+            </div>
+        }
+        else if (_status == SessionStatus.Template)
+        {
+            <p class="session-hint">
+                This is a workout template. Exercises and sets you enter here are copied into every workout you start from it.
+            </p>
+        }
+
+        <ErrorAlert Message="@_errorMessage" OnDismiss="() => _errorMessage = null"/>
+
+        @if (_editors.Count == 0)
+        {
+            <EmptyState IconName="dumbbell" Title="No exercises yet"
+                        Text="@(IsEditable ? "Add the first exercise to this workout." : "This workout has no exercises.")"/>
+        }
+
+        @foreach (var editor in _editors)
+        {
+            <div class="exercise-card">
+                <div class="exercise-card-header">
+                    @if (!string.IsNullOrEmpty(editor.Source.Exercise.ImageUrl))
+                    {
+                        <img src="@editor.Source.Exercise.ImageUrl" alt="" class="exercise-thumb" loading="lazy"/>
+                    }
+                    <div class="exercise-card-title">
+                        <span class="exercise-name">@editor.Source.Exercise.Name</span>
+                        <span class="badge badge-muted">@(editor.Source.Exercise.MuscleGroup ?? editor.Source.Exercise.Type)</span>
+                    </div>
+                </div>
+
+                @if (editor.IsStrength)
+                {
+                    @if (editor.Sets.Count == 0)
+                    {
+                        <p class="text-muted text-sm">No sets yet.</p>
+                    }
+                    else
+                    {
+                        <div class="set-table">
+                            <div class="set-row set-row-head" aria-hidden="true">
+                                <span>#</span>
+                                <span>kg</span>
+                                <span>Reps</span>
+                                <span>Type</span>
+                                <span></span>
+                            </div>
+                            @for (var i = 0; i < editor.Sets.Count; i++)
+                            {
+                                var set = editor.Sets[i];
+                                var number = i + 1;
+                                <div class="set-row">
+                                    <span class="set-number">@number</span>
+                                    <input type="number" class="input set-input" min="0" step="0.5" inputmode="decimal"
+                                           aria-label="@($"Set {number} weight in kg")" disabled="@(!IsEditable)"
+                                           @bind="set.Weight" @bind:after="editor.MarkDirty"/>
+                                    <input type="number" class="input set-input" min="1" step="1" inputmode="numeric"
+                                           aria-label="@($"Set {number} repetitions")" disabled="@(!IsEditable)"
+                                           @bind="set.Reps" @bind:event="oninput" @bind:after="editor.MarkDirty"/>
+                                    <select class="input select set-input"
+                                            aria-label="@($"Set {number} type")" disabled="@(!IsEditable)"
+                                            @bind="set.SetType" @bind:after="editor.MarkDirty">
+                                        @foreach (var type in TrainingUi.SetTypes)
+                                        {
+                                            <option value="@type.Value">@type.Label</option>
+                                        }
+                                    </select>
+                                    @if (IsEditable)
+                                    {
+                                        <button type="button" class="icon-btn" aria-label="@($"Remove set {number}")"
+                                                @onclick="() => editor.RemoveSet(set)">
+                                            <Icon Name="trash" Size="16"/>
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span></span>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (IsEditable)
+                    {
+                        <div class="exercise-actions">
+                            <button type="button" class="btn btn-ghost btn-sm" @onclick="editor.AddSet">
+                                <Icon Name="plus" Size="14"/>
+                                <span>Add set</span>
+                            </button>
+                            @if (editor.IsDirty)
+                            {
+                                <button type="button" class="btn btn-primary btn-sm" disabled="@editor.IsSaving"
+                                        @onclick="() => SaveAsync(editor)">
+                                    @(editor.IsSaving ? "Saving..." : "Save")
+                                </button>
+                            }
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="cardio-grid">
+                        <label class="cardio-field">
+                            <span>Duration (min)</span>
+                            <input type="number" class="input" min="1" step="1" disabled="@(!IsEditable)"
+                                   @bind="editor.Cardio.DurationInMinutes" @bind:event="oninput" @bind:after="editor.MarkDirty"/>
+                        </label>
+                        <label class="cardio-field">
+                            <span>Distance (km)</span>
+                            <input type="number" class="input" min="0" step="0.1" disabled="@(!IsEditable)"
+                                   @bind="editor.Cardio.DistanceInKm" @bind:event="oninput" @bind:after="editor.MarkDirty"/>
+                        </label>
+                        <label class="cardio-field">
+                            <span>Calories (kcal)</span>
+                            <input type="number" class="input" min="1" step="1" disabled="@(!IsEditable)"
+                                   @bind="editor.Cardio.CaloriesBurned" @bind:event="oninput" @bind:after="editor.MarkDirty"/>
+                        </label>
+                        <label class="cardio-field">
+                            <span>Avg heart rate</span>
+                            <input type="number" class="input" min="1" step="1" disabled="@(!IsEditable)"
+                                   @bind="editor.Cardio.AverageHeartRate" @bind:event="oninput" @bind:after="editor.MarkDirty"/>
+                        </label>
+                    </div>
+
+                    @if (IsEditable && editor.IsDirty)
+                    {
+                        <div class="exercise-actions">
+                            <button type="button" class="btn btn-primary btn-sm" disabled="@editor.IsSaving"
+                                    @onclick="() => SaveAsync(editor)">
+                                @(editor.IsSaving ? "Saving..." : "Save")
+                            </button>
+                        </div>
+                    }
+                }
+
+                <ErrorAlert Message="@editor.Error" OnDismiss="() => editor.Error = null"/>
+            </div>
+        }
+
+        @if (IsEditable)
+        {
+            @if (_showPicker)
+            {
+                <ExercisePicker OnSelect="AddExerciseAsync" OnClose="() => _showPicker = false" IsBusy="_isBusy"/>
+            }
+            else
+            {
+                <button type="button" class="btn btn-secondary btn-block mb-4" @onclick="() => _showPicker = true">
+                    <Icon Name="plus" Size="16"/>
+                    <span>Add exercise</span>
+                </button>
+            }
+        }
+
+        <div class="session-footer">
+            @switch (_status)
+            {
+                case SessionStatus.Template:
+                    <button type="button" class="btn btn-primary btn-block btn-lg"
+                            disabled="@(_isBusy || _editors.Count == 0)" @onclick="StartAsync">
+                        <Icon Name="play" Size="18"/>
+                        <span>Start workout</span>
+                    </button>
+                    break;
+                case SessionStatus.InProgress:
+                    <button type="button" class="btn btn-primary btn-block btn-lg"
+                            disabled="@(_isBusy || _editors.Count == 0)" @onclick="FinishAsync">
+                        <Icon Name="check" Size="18"/>
+                        <span>@(_isBusy ? "Finishing..." : "Finish workout")</span>
+                    </button>
+                    break;
+                case SessionStatus.Completed:
+                    <button type="button" class="btn btn-secondary btn-block btn-lg" disabled="@_isBusy" @onclick="StartAsync">
+                        <Icon Name="repeat" Size="18"/>
+                        <span>Repeat this workout</span>
+                    </button>
+                    break;
+            }
+        </div>
+    }
+</div>
+
+@code {
+
+    [Parameter]
+    public Guid PlanId { get; set; }
+
+    [Parameter]
+    public Guid SessionId { get; set; }
+
+    private TrainingSessionDetailsDto? _session;
+    private SessionStatus _status;
+    private List<ExerciseEditor> _editors = [];
+    private SessionComparisonDto? _summary;
+
+    private (Guid Plan, Guid Session) _loadedKey;
+    private bool _isLoading = true;
+    private bool _isBusy;
+    private bool _showPicker;
+    private string? _errorMessage;
+    private Timer? _timer;
+    private IDisposable? _navigationGuard;
+
+    private bool IsEditable => _status != SessionStatus.Completed;
+
+    protected override void OnInitialized()
+        => _navigationGuard = Navigation.RegisterLocationChangingHandler(ConfirmLeaveWithUnsavedChanges);
+
+    private async ValueTask ConfirmLeaveWithUnsavedChanges(LocationChangingContext context)
+    {
+        if (!_editors.Any(e => e.IsDirty))
+            return;
+
+        try
+        {
+            if (!await Js.InvokeAsync<bool>("confirm", "You have unsaved changes. Leave without saving?"))
+                context.PreventNavigation();
+        }
+        catch (JSException)
+        {
+            // If the dialog can't be shown, don't trap the user on the page.
+        }
+    }
+
+    private string Subtitle => _status switch
+    {
+        SessionStatus.Template => "Workout template",
+        SessionStatus.InProgress => "In progress",
+        _ => _session?.EndedAt is { } ended
+            ? $"Finished {ended.ToLocalTime():ddd, MMM d} · {TrainingUi.Duration(_session.StartedAt, _session.EndedAt)}"
+            : "Finished"
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedKey == (PlanId, SessionId))
+            return;
+
+        _loadedKey = (PlanId, SessionId);
+        _session = null;
+        _summary = null;
+        _editors = [];
+        _showPicker = false;
+        await LoadSession();
+    }
+
+    private async Task LoadSession()
+    {
+        _isLoading = true;
+        _errorMessage = null;
+
+        await RefreshSessionAsync(keepUnsavedEdits: false);
+
+        _isLoading = false;
+    }
+
+    /// <summary>Reloads the session. Unsaved edits on exercises that still exist are kept when requested.</summary>
+    private async Task RefreshSessionAsync(bool keepUnsavedEdits)
+    {
+        var response = await ApiClient.GetAsync<TrainingSessionDetailsDto>(
+            $"{TrainingUi.Api}/training-plans/{PlanId}/sessions/{SessionId}");
+
+        if (response is not { IsSuccess: true, Value: not null })
+        {
+            _errorMessage = response.Message ?? "Failed to load the workout.";
+            return;
+        }
+
+        var dirty = keepUnsavedEdits
+            ? _editors.Where(e => e.IsDirty).ToDictionary(e => e.Source.Id)
+            : [];
+
+        _session = response.Value;
+        _status = TrainingUi.StatusOf(_session.StartedAt, _session.EndedAt);
+        _editors = _session.Exercises
+            .OrderBy(e => e.OrderIndex)
+            .Select(e => dirty.TryGetValue(e.Id, out var kept) ? kept : ExerciseEditor.From(e))
+            .ToList();
+
+        UpdateTimer();
+    }
+
+    private void UpdateTimer()
+    {
+        if (_status == SessionStatus.InProgress)
+            _timer ??= new Timer(_ =>
+            {
+                try
+                {
+                    _ = InvokeAsync(StateHasChanged);
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Tick raced with Dispose.
+                }
+            }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        else
+        {
+            _timer?.Dispose();
+            _timer = null;
+        }
+    }
+
+    private async Task<bool> SaveAsync(ExerciseEditor editor)
+    {
+        if (editor.IsSaving)
+            return false;
+
+        editor.Error = editor.Validate();
+        if (editor.Error is not null)
+            return false;
+
+        editor.IsSaving = true;
+        var savedVersion = editor.Version;
+
+        var url = $"{TrainingUi.Api}/training-plans/{PlanId}/sessions/{SessionId}/exercises/{editor.Source.Id}";
+        var response = editor.IsStrength
+            ? await ApiClient.PutAsync<bool>($"{url}/strength-details", editor.ToStrengthPayload())
+            : await ApiClient.PutAsync<bool>($"{url}/cardio", editor.ToCardioPayload());
+
+        editor.IsSaving = false;
+
+        if (!response.IsSuccess)
+        {
+            editor.Error = response.Message ?? "Failed to save.";
+            return false;
+        }
+
+        // Edits typed while the request was in flight stay dirty so they get saved next time.
+        if (editor.Version == savedVersion)
+            editor.IsDirty = false;
+
+        return true;
+    }
+
+    private async Task AddExerciseAsync(ExerciseDto exercise)
+    {
+        if (_isBusy)
+            return;
+
+        _isBusy = true;
+        _errorMessage = null;
+
+        var response = await ApiClient.PostAsync<Guid>(
+            $"{TrainingUi.Api}/training-plans/{PlanId}/sessions/{SessionId}/exercises",
+            new { exerciseId = exercise.Id });
+
+        if (response.IsSuccess)
+        {
+            _showPicker = false;
+            await RefreshSessionAsync(keepUnsavedEdits: true);
+        }
+        else
+        {
+            _errorMessage = response.Message ?? "Failed to add the exercise.";
+        }
+
+        _isBusy = false;
+    }
+
+    private async Task StartAsync()
+    {
+        if (_isBusy || _session is null)
+            return;
+
+        _isBusy = true;
+        _errorMessage = null;
+
+        // Template edits must be on the server before it gets cloned.
+        if (!await SaveAllDirtyAsync())
+        {
+            _isBusy = false;
+            return;
+        }
+
+        var result = await TrainingUi.StartSessionAsync(ApiClient, PlanId, _session.Id);
+        _isBusy = false;
+
+        if (result.IsSuccess)
+            Navigation.NavigateTo(TrainingUi.SessionUrl(PlanId, result.Value));
+        else
+            _errorMessage = result.Message;
+    }
+
+    private async Task FinishAsync()
+    {
+        if (_isBusy || _session is null)
+            return;
+
+        _isBusy = true;
+        _errorMessage = null;
+
+        if (!await SaveAllDirtyAsync())
+        {
+            _isBusy = false;
+            return;
+        }
+
+        // The backend summary needs at least one set per strength exercise.
+        var withoutSets = _editors.Where(e => e.IsStrength && e.Sets.Count == 0)
+            .Select(e => e.Source.Exercise.Name).ToList();
+        if (withoutSets.Count > 0)
+        {
+            _errorMessage = $"Log at least one set for: {string.Join(", ", withoutSets)}.";
+            _isBusy = false;
+            return;
+        }
+
+        var response = await ApiClient.PostAsync<SessionComparisonDto>(
+            $"{TrainingUi.Api}/training-plans/{PlanId}/sessions/{SessionId}/end");
+
+        if (response is { IsSuccess: true, Value: not null })
+        {
+            _summary = response.Value;
+            await RefreshSessionAsync(keepUnsavedEdits: false);
+        }
+        else
+        {
+            // The session may have been ended even if building the summary failed - show the real state.
+            await RefreshSessionAsync(keepUnsavedEdits: true);
+            _errorMessage = _status == SessionStatus.Completed
+                ? "Workout saved, but the summary could not be generated."
+                : response.Message ?? "Failed to finish the workout.";
+        }
+
+        _isBusy = false;
+    }
+
+    private async Task<bool> SaveAllDirtyAsync()
+    {
+        foreach (var editor in _editors.Where(e => e.IsDirty).ToList())
+        {
+            if (!await SaveAsync(editor))
+            {
+                _errorMessage = $"Could not save {editor.Source.Exercise.Name}. Fix it and try again.";
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+        _navigationGuard?.Dispose();
+    }
+
+    private sealed class SetRow
+    {
+        // Nullable so a cleared input stays empty instead of silently keeping the old value.
+        public decimal? Weight { get; set; }
+        public int? Reps { get; set; }
+        public int SetType { get; set; } = 1;
+        public int? RestTimeInSeconds { get; init; }
+    }
+
+    private sealed class CardioForm
+    {
+        public int? DurationInMinutes { get; set; }
+        public decimal? DistanceInKm { get; set; }
+        public int? CaloriesBurned { get; set; }
+        public int? AverageHeartRate { get; set; }
+
+        // Not editable here, but sent back so saving doesn't wipe them.
+        public decimal? AverageSpeed { get; init; }
+        public string? Notes { get; init; }
+        public int? CaloriesEstimated { get; init; }
+    }
+
+    private sealed class ExerciseEditor
+    {
+        public required SessionExerciseDto Source { get; init; }
+        public List<SetRow> Sets { get; private init; } = [];
+        public CardioForm Cardio { get; private init; } = new();
+        public bool IsDirty { get; set; }
+        public bool IsSaving { get; set; }
+        public string? Error { get; set; }
+
+        /// <summary>Bumped on every edit; lets a finished save tell whether newer edits arrived meanwhile.</summary>
+        public int Version { get; private set; }
+
+        // The backend creates StrengthDetails only for strength exercises, CardioDetails for everything else.
+        public bool IsStrength => Source.StrengthDetails is not null;
+
+        public static ExerciseEditor From(SessionExerciseDto dto) => new()
+        {
+            Source = dto,
+            Sets = (dto.StrengthDetails?.ExerciseSets ?? [])
+                .OrderBy(s => s.SetNumber)
+                .Select(s => new SetRow
+                {
+                    Weight = s.Weight,
+                    Reps = s.Repetitions,
+                    SetType = TrainingUi.SetTypeValue(s.SetType),
+                    RestTimeInSeconds = s.RestTimeInSeconds
+                })
+                .ToList(),
+            Cardio = dto.CardioDetails is { } c
+                ? new CardioForm
+                {
+                    DurationInMinutes = c.DurationInMinutes,
+                    DistanceInKm = c.DistanceInKm,
+                    CaloriesBurned = c.CaloriesBurned,
+                    AverageHeartRate = c.AverageHeartRate,
+                    AverageSpeed = c.AverageSpeed,
+                    Notes = c.Notes,
+                    CaloriesEstimated = c.CaloriesEstimated
+                }
+                : new CardioForm()
+        };
+
+        public void MarkDirty()
+        {
+            IsDirty = true;
+            Version++;
+        }
+
+        public void AddSet()
+        {
+            // Copy the previous set - the usual way people log the next one.
+            var last = Sets.LastOrDefault();
+            Sets.Add(new SetRow { Weight = last?.Weight ?? 0, Reps = last?.Reps ?? 10, SetType = last?.SetType ?? 1 });
+            MarkDirty();
+        }
+
+        public void RemoveSet(SetRow set)
+        {
+            Sets.Remove(set);
+            MarkDirty();
+        }
+
+        /// <summary>Mirrors the domain rules (ExerciseSet, CardioDetails, SessionExercise).</summary>
+        public string? Validate()
+        {
+            if (IsStrength)
+            {
+                if (Sets.Count == 0)
+                    return "Add at least one set.";
+                if (Sets.Any(s => s.Reps is null or <= 0))
+                    return "Enter repetitions (at least 1) for every set.";
+                if (Sets.Any(s => s.Weight is null or < 0))
+                    return "Enter a weight (0 or more) for every set.";
+                return null;
+            }
+
+            if (Cardio.DurationInMinutes is <= 0 || Cardio.DistanceInKm is <= 0 ||
+                Cardio.CaloriesBurned is <= 0 || Cardio.AverageHeartRate is <= 0)
+                return "Values must be greater than 0 (or left empty).";
+
+            return null;
+        }
+
+        public object ToStrengthPayload() => new
+        {
+            sets = Sets.Select((s, i) => new
+            {
+                setNumber = i + 1,
+                repetitions = s.Reps ?? 0,
+                weight = s.Weight ?? 0,
+                setType = s.SetType,
+                restTimeInSeconds = s.RestTimeInSeconds
+            }).ToList()
+        };
+
+        public object ToCardioPayload() => new
+        {
+            durationInMinutes = Cardio.DurationInMinutes,
+            distanceInKm = Cardio.DistanceInKm,
+            caloriesBurned = Cardio.CaloriesBurned,
+            averageHeartRate = Cardio.AverageHeartRate,
+            averageSpeed = Cardio.AverageSpeed,
+            notes = Cardio.Notes,
+            caloriesEstimated = Cardio.CaloriesEstimated
+        };
+    }
+
+}

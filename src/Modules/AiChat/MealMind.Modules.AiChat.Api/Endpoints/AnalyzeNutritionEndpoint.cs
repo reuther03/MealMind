@@ -18,6 +18,7 @@ public class AnalyzeNutritionEndpoint : EndpointBase
                     return result;
                 })
             .RequireAuthorization()
+            .RequireRateLimiting(RateLimitPolicies.Ai)
             .WithDocumentation(
                 "Analyze Nutrition",
                 "Generates a structured AI evaluation of the user's logged nutrition data for the last 1-4 complete weeks (Monday-Sunday). The user's question is answered against a nutrition report built from their daily logs and targets, enriched with relevant RAG documents. Requires authentication.",

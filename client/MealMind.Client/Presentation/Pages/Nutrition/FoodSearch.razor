@@ -1,20 +1,27 @@
 ﻿@page "/nutrition/food-search"
-@using MealMind.Client.Infrastructure.Abstractions
+@implements IDisposable
+@using System.Globalization
 @using MealMind.Shared.Contracts.Dto.Nutrition
 @using MealMind.Shared.Contracts.Pagination
-@inject IApiClient IApiClient
+@inject IApiClient ApiClient
 @inject NavigationManager Navigation
+
+<PageTitle>Add Food · MealMind</PageTitle>
 
 <div class="food-search-page">
     @if (_selectedFood is null)
     {
-        <!-- Search View -->
-        <div class="search-header">
-            <a href="/nutrition?date=@Date.ToString("yyyy-MM-dd")" class="back-btn">&#8592; Back</a>
-            <h2>Add Food</h2>
-        </div>
+        <PageHeader Title="Add Food" Subtitle="@GetMealName()"
+                    BackHref="@($"/nutrition?date={EffectiveDate:yyyy-MM-dd}")">
+            <Actions>
+                <a href="@PhotoAnalyzeUrl" class="icon-btn" aria-label="Log from a photo" title="Log from a photo">
+                    <Icon Name="camera" Size="20"/>
+                </a>
+            </Actions>
+        </PageHeader>
 
         <div class="search-box">
+            <Icon Name="search" Size="18" Class="search-icon"/>
             <input type="text"
                    @bind="_prompt"
                    @bind:event="oninput"
@@ -23,27 +30,52 @@
                    class="search-input"/>
             @if (!string.IsNullOrEmpty(_prompt))
             {
-                <button type="button" class="clear-btn" @onclick="ClearSearch">&#215;</button>
+                <button type="button" class="clear-btn" aria-label="Clear search" @onclick="ClearSearch">
+                    <Icon Name="x" Size="16"/>
+                </button>
             }
         </div>
 
+        <ErrorAlert Message="@_errorMessage" OnDismiss="() => _errorMessage = null"/>
+
         @if (_isLoading)
         {
-            <div class="loading-state">
-                <span class="loading"></span>
-                <span>Searching...</span>
-            </div>
+            <LoadingState Text="Searching..."/>
         }
-        else if (_errorMessage is not null)
-        {
-            <div class="alert alert-error">@_errorMessage</div>
-        }
-        else if (_foods?.Items.Any() == true)
+        else if (_foods?.Items.Count > 0)
         {
             <div class="search-results">
                 @foreach (var food in _foods.Items)
                 {
-                    <div class="food-result-item" @onclick="() => SelectedFood(food)">
+                    <button type="button" class="food-result-item" @onclick="() => SelectFood(food)">
+                        <div class="food-info">
+                            <span class="food-name">@food.Name</span>
+                            @if (!string.IsNullOrEmpty(food.Brand))
+                            {
+                                <span class="food-brand">(@food.Brand)</span>
+                            }
+                            @if (IsFavorite(food))
+                            {
+                                <Icon Name="heart" Size="14" Class="filled favorite-mark"/>
+                            }
+                        </div>
+                        <span class="food-calories">@((int)(food.NutritionPer100G?.Calories ?? 0)) cal / 100g</span>
+                    </button>
+                }
+            </div>
+        }
+        else if (!string.IsNullOrWhiteSpace(_prompt))
+        {
+            <EmptyState IconName="search" Title="No foods found"
+                        Text="Try another phrase or add a custom food."/>
+        }
+        else if (_favorites.Count > 0)
+        {
+            <h2 class="favorites-title"><Icon Name="heart" Size="14" Class="filled favorite-mark"/> Favorites</h2>
+            <div class="search-results">
+                @foreach (var food in _favorites)
+                {
+                    <button type="button" class="food-result-item" @onclick="() => SelectFood(food)">
                         <div class="food-info">
                             <span class="food-name">@food.Name</span>
                             @if (!string.IsNullOrEmpty(food.Brand))
@@ -51,25 +83,37 @@
                                 <span class="food-brand">(@food.Brand)</span>
                             }
                         </div>
-                        <span class="food-calories">@((int)(food.NutritionPer100G?.Calories ?? 0)) cal</span>
-                    </div>
+                        <span class="food-calories">@((int)(food.NutritionPer100G?.Calories ?? 0)) cal / 100g</span>
+                    </button>
                 }
             </div>
         }
-        else if (!string.IsNullOrEmpty(_prompt))
-        {
-            <div class="empty-state">No foods found</div>
-        }
 
-        <a href="nutrition/add-custom-food">Add custom food</a>
+        <a href="@($"/nutrition/add-custom-food?mealtype={MealType}&date={EffectiveDate:yyyy-MM-dd}")"
+           class="btn btn-secondary btn-block mt-4">
+            <Icon Name="plus" Size="16"/>
+            <span>Add custom food</span>
+        </a>
     }
     else
     {
-        <!-- Detail View -->
-        <div class="search-header">
-            <button type="button" class="back-btn" @onclick="ClearSelection">&#8592; Back</button>
-            <h2>Food Details</h2>
-        </div>
+        <PageHeader Title="Food Details" OnBack="ClearSelection">
+            <Actions>
+                @* Only foods stored in our database (with an Id) can be favorites - OpenFoodFacts results have none. *@
+                @if (_selectedFood.Id is not null)
+                {
+                    var isFavorite = IsFavorite(_selectedFood);
+                    <button type="button" class="icon-btn favorite-btn @(isFavorite ? "active" : null)"
+                            aria-label="@(isFavorite ? "Remove from favorites" : "Add to favorites")"
+                            aria-pressed="@(isFavorite ? "true" : "false")"
+                            disabled="@_isTogglingFavorite" @onclick="ToggleFavoriteAsync">
+                        <Icon Name="heart" Size="20" Class="@(isFavorite ? "filled" : null)"/>
+                    </button>
+                }
+            </Actions>
+        </PageHeader>
+
+        <ErrorAlert Message="@_errorMessage" OnDismiss="() => _errorMessage = null"/>
 
         <div class="food-detail-card">
             <div class="food-detail-header">
@@ -78,77 +122,72 @@
             </div>
 
             <div class="quantity-section">
-                <label>Quantity (g):</label>
-                <input type="number" @bind="_model.QuantityInGrams" @bind:event="oninput" class="quantity-input"/>
+                <label for="food-quantity">Quantity (g)</label>
+                <input id="food-quantity" type="number" min="1" step="any"
+                       @bind="_model.QuantityInGrams" @bind:event="oninput" class="quantity-input"/>
             </div>
 
             @if (_selectedFood.NutritionPer100G is not null)
             {
+                var qty = Math.Max(_model.QuantityInGrams, 0);
                 <div class="nutrition-section">
-                    <div class="nutrition-label">For @((int)_model.QuantityInGrams)g</div>
+                    <div class="nutrition-label">For @qty.ToString("0.#", CultureInfo.InvariantCulture)g</div>
                     <div class="macro-grid">
-                        <div class="macro-card">
-                            <div
-                                class="macro-value">@((int)(_selectedFood.NutritionPer100G.Calories * _model.QuantityInGrams / 100))</div>
-                            <div class="macro-label">cal</div>
-                        </div>
-                        <div class="macro-card">
-                            <div
-                                class="macro-value">@((int)(_selectedFood.NutritionPer100G.Protein * _model.QuantityInGrams / 100))g
-                            </div>
-                            <div class="macro-label">protein</div>
-                        </div>
-                        <div class="macro-card">
-                            <div
-                                class="macro-value">@((int)(_selectedFood.NutritionPer100G.Carbohydrates * _model.QuantityInGrams / 100))g
-                            </div>
-                            <div class="macro-label">carbs</div>
-                        </div>
-                        <div class="macro-card">
-                            <div
-                                class="macro-value">@((int)(_selectedFood.NutritionPer100G.Fat * _model.QuantityInGrams / 100))g
-                            </div>
-                            <div class="macro-label">fat</div>
-                        </div>
+                        <StatCard Compact="true" Label="Cal"
+                                  Value="@(((int)Math.Round(_selectedFood.NutritionPer100G.Calories * qty / 100)).ToString())"/>
+                        <StatCard Compact="true" Label="Protein" Unit="g"
+                                  Value="@(((int)Math.Round(_selectedFood.NutritionPer100G.Protein * qty / 100)).ToString())"/>
+                        <StatCard Compact="true" Label="Carbs" Unit="g"
+                                  Value="@(((int)Math.Round(_selectedFood.NutritionPer100G.Carbohydrates * qty / 100)).ToString())"/>
+                        <StatCard Compact="true" Label="Fat" Unit="g"
+                                  Value="@(((int)Math.Round(_selectedFood.NutritionPer100G.Fat * qty / 100)).ToString())"/>
                     </div>
-                    @if (_selectedFood.NutritionPer100G.Fiber is not null || _selectedFood.NutritionPer100G.Sugar is not null)
+                    @if (_selectedFood.NutritionPer100G.Fiber is not null ||
+                         _selectedFood.NutritionPer100G.Sugar is not null ||
+                         _selectedFood.NutritionPer100G.Sodium is not null)
                     {
                         <div class="macro-grid secondary">
                             @if (_selectedFood.NutritionPer100G.Fiber is not null)
                             {
-                                <div class="macro-card small">
-                                    <div
-                                        class="macro-value">@((int)(_selectedFood.NutritionPer100G.Fiber.Value * _model.QuantityInGrams / 100))g
-                                    </div>
-                                    <div class="macro-label">fiber</div>
-                                </div>
+                                <StatCard Compact="true" Label="Fiber" Unit="g"
+                                          Value="@(((int)Math.Round(_selectedFood.NutritionPer100G.Fiber.Value * qty / 100)).ToString())"/>
                             }
                             @if (_selectedFood.NutritionPer100G.Sugar is not null)
                             {
-                                <div class="macro-card small">
-                                    <div
-                                        class="macro-value">@((int)(_selectedFood.NutritionPer100G.Sugar.Value * _model.QuantityInGrams / 100))g
-                                    </div>
-                                    <div class="macro-label">sugar</div>
-                                </div>
+                                <StatCard Compact="true" Label="Sugar" Unit="g"
+                                          Value="@(((int)Math.Round(_selectedFood.NutritionPer100G.Sugar.Value * qty / 100)).ToString())"/>
                             }
                             @if (_selectedFood.NutritionPer100G.Sodium is not null)
                             {
-                                <div class="macro-card small">
-                                    <div
-                                        class="macro-value">@((int)(_selectedFood.NutritionPer100G.Sodium.Value * _model.QuantityInGrams / 100))mg
-                                    </div>
-                                    <div class="macro-label">sodium</div>
-                                </div>
+                                <StatCard Compact="true" Label="Sodium" Unit="mg"
+                                          Value="@(((int)Math.Round(_selectedFood.NutritionPer100G.Sodium.Value * qty / 100)).ToString())"/>
                             }
                         </div>
                     }
                 </div>
             }
 
-            <button type="button" class="add-btn" @onclick="AddFood">
-                Add to @GetMealName()
-            </button>
+            <div class="add-row">
+                <select class="input select meal-select" aria-label="Meal" @bind="_selectedMealType">
+                    @foreach (var (value, name) in NutritionUi.MealTypes)
+                    {
+                        <option value="@value">@name</option>
+                    }
+                </select>
+                <button type="button" class="btn btn-primary btn-lg add-btn"
+                        disabled="@(_isSubmitting || _model.QuantityInGrams <= 0)"
+                        @onclick="AddFood">
+                    @if (_isSubmitting)
+                    {
+                        <span class="loading"></span>
+                    }
+                    else
+                    {
+                        <Icon Name="plus" Size="18"/>
+                    }
+                    <span>Add</span>
+                </button>
+            </div>
         </div>
     }
 </div>
@@ -156,12 +195,74 @@
 @code {
 
     [SupplyParameterFromQuery]
-    private DateOnly Date { get; set; }
+    public DateOnly? Date { get; set; }
 
     [SupplyParameterFromQuery]
-    private int MealType { get; set; }
+    public int MealType { get; set; }
 
-    private AddFoodModel _model = new();
+    /// <summary>Search phrase to start with, e.g. after saving a custom food.</summary>
+    [SupplyParameterFromQuery(Name = "q")]
+    public string? InitialSearch { get; set; }
+
+    /// <summary>Meal the food goes to. Starts as the meal the user came from, can be changed before adding.</summary>
+    private int _selectedMealType;
+
+    private List<FoodDto> _favorites = [];
+    private HashSet<Guid> _favoriteIds = [];
+    private bool _isTogglingFavorite;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _selectedMealType = NutritionUi.IsMealType(MealType) ? MealType : 0;
+
+        if (!string.IsNullOrWhiteSpace(InitialSearch))
+        {
+            _prompt = InitialSearch;
+            await Task.WhenAll(LoadFavoritesAsync(), GetFood(CancellationToken.None));
+        }
+        else
+        {
+            await LoadFavoritesAsync();
+        }
+    }
+
+    private bool IsFavorite(FoodDto food) => food.Id is { } id && _favoriteIds.Contains(id);
+
+    private async Task LoadFavoritesAsync()
+    {
+        // Favorites are a shortcut - if they fail to load, search still works.
+        var response = await ApiClient.GetAsync<List<FoodDto>>($"{IApiClient.NutritionModulePrefix}/favorite-foods");
+        if (response is { IsSuccess: true, Value: not null })
+        {
+            _favorites = response.Value;
+            _favoriteIds = _favorites.Where(f => f.Id is not null).Select(f => f.Id!.Value).ToHashSet();
+        }
+    }
+
+    private async Task ToggleFavoriteAsync()
+    {
+        if (_isTogglingFavorite || _selectedFood?.Id is not { } foodId)
+            return;
+
+        _isTogglingFavorite = true;
+        _errorMessage = null;
+
+        var response = _favoriteIds.Contains(foodId)
+            ? await ApiClient.DeleteAsync($"{IApiClient.NutritionModulePrefix}/favorite-foods/{foodId}")
+            : await ApiClient.PostAsync<bool>($"{IApiClient.NutritionModulePrefix}/add-favorite-food", new { foodId });
+
+        if (response.IsSuccess)
+            await LoadFavoritesAsync();
+        else
+            _errorMessage = response.Message ?? "Failed to update favorites.";
+
+        _isTogglingFavorite = false;
+    }
+
+    // Same "today" as NutritionHome (user's local date).
+    private DateOnly EffectiveDate => Date ?? DateOnly.FromDateTime(DateTime.Now);
+
+    private readonly AddFoodModel _model = new();
 
     private string? _prompt = string.Empty;
     private PaginatedList<FoodDto>? _foods;
@@ -169,45 +270,62 @@
     private CancellationTokenSource? _cts;
 
     private bool _isLoading;
+    private bool _isSubmitting;
     private string? _errorMessage;
 
-    private async Task GetFood()
+    private async Task GetFood(CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(_prompt))
+            return;
+
+        _isLoading = true;
+        _errorMessage = null;
+
         try
         {
-            var response = await IApiClient.GetAsync<PaginatedList<FoodDto>>
-                ($"{IApiClient.NutritionModulePrefix}/food/search?SearchTerm={_prompt}'");
+            var term = Uri.EscapeDataString(_prompt.Trim());
+            var response = await ApiClient.GetAsync<PaginatedList<FoodDto>>(
+                $"{IApiClient.NutritionModulePrefix}/food/search?SearchTerm={term}");
+
+            if (ct.IsCancellationRequested)
+                return;
+
             if (response is { IsSuccess: true, Value: not null })
             {
                 _foods = response.Value;
             }
             else
             {
-                _errorMessage = response.Message ?? "Failed to load food data";
+                _errorMessage = response.Message ?? "Failed to load food data.";
             }
-        }
-        catch (Exception e)
-        {
-            _errorMessage = $"Error: {e.Message}";
         }
         finally
         {
-            _isLoading = false;
+            if (!ct.IsCancellationRequested)
+                _isLoading = false;
         }
     }
 
     private async Task SubmitPrompt()
     {
-        if (string.IsNullOrWhiteSpace(_prompt))
-            return;
-
         _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = null;
+
+        if (string.IsNullOrWhiteSpace(_prompt))
+        {
+            _foods = null;
+            _isLoading = false;
+            return;
+        }
+
         _cts = new CancellationTokenSource();
+        var token = _cts.Token;
 
         try
         {
-            await Task.Delay(300, _cts.Token);
-            await GetFood();
+            await Task.Delay(300, token);
+            await GetFood(token);
         }
         catch (TaskCanceledException)
         {
@@ -216,79 +334,107 @@
 
     private async Task AddFood()
     {
+        if (_isSubmitting)
+            return;
+
         if (_model.Barcode is null && _model.FoodId is null)
-        {
-            _errorMessage = "Please provide either a barcode or a food ID.";
-        }
-
-        try
-        {
-            var response = await IApiClient.PostAsync<PaginatedList<FoodDto>>
-            ($"{IApiClient.NutritionModulePrefix}/dailylog/food/add", new
-            {
-                dailyLogDate = Date,
-                mealType = MealType,
-                barcode = _model.Barcode ?? null,
-                foodId = _model.FoodId ?? null,
-                quantityInGrams = _model.QuantityInGrams
-            });
-            if (response is { IsSuccess: true, Value: not null })
-            {
-            }
-            else
-            {
-                _errorMessage = response.Message ?? "Failed to add food data";
-            }
-        }
-        catch (Exception e)
-        {
-            _errorMessage = $"Error: {e.Message}";
-        }
-        finally
-        {
-            _isLoading = false;
-            Navigation.NavigateTo($"/nutrition/?date={Date.ToString("yyyy-MM-dd")}");
-        }
-    }
-
-    private async Task SelectedFood(FoodDto food)
-    {
-        if (food.Barcode is null && food.Id is null)
         {
             _errorMessage = "Please provide either a barcode or a food ID.";
             return;
         }
 
+        if (_model.QuantityInGrams <= 0)
+        {
+            _errorMessage = "Quantity must be greater than 0g.";
+            return;
+        }
+
+        _isSubmitting = true;
+        _errorMessage = null;
+
+        try
+        {
+            var response = await ApiClient.PostAsync<Guid>(
+                $"{IApiClient.NutritionModulePrefix}/dailylog/food/add",
+                new
+                {
+                    dailyLogDate = EffectiveDate,
+                    mealType = _selectedMealType,
+                    barcode = _model.Barcode,
+                    foodId = _model.FoodId,
+                    quantityInGrams = _model.QuantityInGrams
+                });
+
+            if (response.IsSuccess)
+            {
+                Navigation.NavigateTo($"/nutrition?date={EffectiveDate:yyyy-MM-dd}");
+            }
+            else
+            {
+                _errorMessage = response.Message ?? "Failed to add food.";
+            }
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private void SelectFood(FoodDto food)
+    {
+        if (food.Barcode is null && food.Id is null)
+        {
+            _errorMessage = "Selected food is missing an identifier.";
+            return;
+        }
+
+        _errorMessage = null;
         _selectedFood = food;
         _model.FoodId = food.Id;
         _model.Barcode = food.Barcode;
+        _model.QuantityInGrams = 100;
     }
 
     private void ClearSelection()
     {
         _selectedFood = null;
+        _errorMessage = null;
     }
 
     private void ClearSearch()
     {
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = null;
         _prompt = string.Empty;
         _foods = null;
+        _isLoading = false;
+        _errorMessage = null;
     }
 
-    private string GetMealName() => MealType switch
+    private string GetMealName() => NutritionUi.MealName(MealType);
+
+    // The photo page saves into the same meal and day, and its back button returns here.
+    private string PhotoAnalyzeUrl
     {
-        0 => "Breakfast",
-        1 => "Lunch",
-        2 => "Dinner",
-        3 => "Snack",
-        _ => "Meal"
-    };
+        get
+        {
+            var back = $"/nutrition/food-search?mealtype={MealType}&date={EffectiveDate:yyyy-MM-dd}";
+            return $"/ai-chat/image-analyze?mealtype={MealType}&date={EffectiveDate:yyyy-MM-dd}&returnUrl={Uri.EscapeDataString(back)}";
+        }
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
 
     public class AddFoodModel
     {
         public string? Barcode { get; set; }
         public Guid? FoodId { get; set; }
-        public decimal QuantityInGrams { get; set; }
+        public decimal QuantityInGrams { get; set; } = 100;
     }
 
 }

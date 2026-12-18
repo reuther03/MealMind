@@ -73,17 +73,9 @@ public class DailyLogBackgroundJob : BackgroundService
             for (var i = 0; i < logsToCreate; i++)
             {
                 var newDate = lastLog.AddDays(i + 1);
-                var caloriesGoalForDailyLog = userData.NutritionTargets
-                    .FirstOrDefault(x => x.ActiveDays
-                        .Any(z => z.DayOfWeek == newDate.DayOfWeek))!.Calories;
+                var caloriesGoalForDailyLog = userData.GetCaloriesGoalFor(newDate.DayOfWeek) ?? 2000;
 
-                var dailyLog = DailyLog.Create(newDate, null, caloriesGoalForDailyLog, userData.Id);
-
-                foreach (var mealType in Enum.GetValues<MealType>())
-                {
-                    var meal = Meal.Initialize(mealType, userData.Id);
-                    dailyLog.AddMeal(meal);
-                }
+                var dailyLog = DailyLog.CreateWithMeals(newDate, caloriesGoalForDailyLog, userData.Id);
 
                 await dbContext.DailyLogs.AddAsync(dailyLog, cancellationToken);
             }

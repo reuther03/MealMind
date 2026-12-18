@@ -1,3 +1,4 @@
+using MealMind.Modules.AiChat.Application.Features;
 using MealMind.Modules.AiChat.Application.Features.Commands.CreateFoodWithAiCommand;
 using MealMind.Shared.Abstractions.Api;
 using MealMind.Shared.Abstractions.Services;
@@ -22,9 +23,11 @@ public class CreateFoodWithAiEndpoint : EndpointBase
                     return result;
                 })
             .RequireAuthorization()
+            .RequireRateLimiting(RateLimitPolicies.Ai)
+            .WithMetadata(new RequestSizeLimitAttribute(ImageUpload.MaxRequestBytes))
             .DisableAntiforgery()
             .WithDocumentation("Create Food With AI",
-                "Creates a new food item using AI based on a text description and optional image. The AI estimates nutritional values per 100g. Requires multipart/form-data.",
+                "Creates a new food item using AI based on a text description and optional image. The AI estimates nutritional values per 100g and tags. The food is private to its author and is created asynchronously (outbox) - returns its id. Requires multipart/form-data.",
                 """
                 Form Data:
                 - foodPrompt: "Grilled chicken breast" (required - text description of the food)
@@ -32,7 +35,7 @@ public class CreateFoodWithAiEndpoint : EndpointBase
                 """,
                 """
                 {
-                  "value": true,
+                  "value": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                   "isSuccess": true,
                   "statusCode": 200,
                   "message": null

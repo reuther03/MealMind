@@ -2,6 +2,7 @@
 
 public sealed class FoodEntryDto
 {
+    public Guid Id { get; init; }
     public Guid? FoodId { get; init; }
     public string FoodName { get; init; } = null!;
     public string? FoodBrand { get; init; }

@@ -1,0 +1,214 @@
+.home-greeting {
+    margin-bottom: var(--space-6);
+}
+
+.home-greeting h1 {
+    margin-bottom: var(--space-1);
+}
+
+.home-greeting p {
+    margin-bottom: var(--space-3);
+}
+
+.tier-badge {
+    display: inline-block;
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-full);
+    background: var(--accent-subtle);
+    color: var(--accent);
+    font-size: var(--text-xs);
+    font-weight: var(--font-semibold);
+}
+
+/* Cards */
+
+.home-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    margin-bottom: var(--space-4);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+}
+
+.home-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.home-card-title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    font-size: var(--text-base);
+}
+
+.home-card-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    text-decoration: none;
+}
+
+.home-card-link:hover {
+    color: var(--accent);
+}
+
+/* Calories */
+
+.calories-body {
+    display: flex;
+    align-items: center;
+    gap: var(--space-5);
+}
+
+.calories-side {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.calories-remaining {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+
+.calories-remaining strong {
+    font-size: var(--text-xl);
+    color: var(--success);
+}
+
+.calories-remaining.over strong {
+    color: var(--error);
+}
+
+.macro-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.macro-line {
+    display: flex;
+    justify-content: space-between;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+
+.macro-line strong {
+    color: var(--text-primary);
+    font-weight: var(--font-semibold);
+}
+
+/* Training */
+
+.today-plan-name {
+    font-size: var(--text-lg);
+    font-weight: var(--font-semibold);
+    color: var(--text-primary);
+    text-decoration: none;
+}
+
+.today-plan-name:hover {
+    color: var(--accent);
+}
+
+.today-plan-meta {
+    margin: calc(var(--space-2) * -1) 0 0;
+}
+
+.today-workout {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border);
+}
+
+.today-workout-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.today-workout-name {
+    font-weight: var(--font-medium);
+    color: var(--text-primary);
+}
+
+.today-workout-exercises {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rest-day {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.rest-day-title {
+    font-size: var(--text-lg);
+    font-weight: var(--font-semibold);
+    color: var(--text-primary);
+}
+
+/* Quick actions */
+
+.quick-actions {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: var(--space-3);
+}
+
+.quick-action {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-2);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    font-weight: var(--font-medium);
+    text-decoration: none;
+    text-align: center;
+    transition: all 0.15s ease;
+}
+
+.quick-action:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-hover);
+}
+
+.quick-action-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-md);
+    background: var(--accent-subtle);
+    color: var(--accent);
+}
+
+/* Four actions get too tight on the narrowest phones - two rows instead. */
+@media (max-width: 359px) {
+    .quick-actions {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}

@@ -82,6 +82,51 @@ public class AddCustomFoodCommandHandlerTest
     }
 
     [Test]
+    public async Task Handle_WhenNameIsInvalid_ShouldThrowBeforeAiTagging()
+    {
+        SetupUserProfileFound();
+        var command = new AddCustomFoodCommand("", null, SampleNutrition, "", FoodBrand, null, null, false);
+
+        await Assert.That(async () => await CreateHandler().Handle(command, CancellationToken.None))
+            .Throws<ArgumentException>();
+
+        _senderMock.VerifyNoOtherCalls();
+        _foodRepositoryMock.VerifyNoOtherCalls();
+        _unitOfWorkMock.VerifyNoOtherCalls();
+    }
+
+    [Test]
+    public async Task Handle_WhenBrandIsTooLong_ShouldRejectBeforeAiTagging()
+    {
+        SetupUserProfileFound();
+        var command = new AddCustomFoodCommand(FoodName, null, SampleNutrition, "", new string('a', 101), null, null, false);
+
+        var result = await CreateHandler().Handle(command, CancellationToken.None);
+
+        await Assert.That(result.StatusCode).IsEqualTo(400);
+        _senderMock.VerifyNoOtherCalls();
+        _foodRepositoryMock.VerifyNoOtherCalls();
+        _unitOfWorkMock.VerifyNoOtherCalls();
+    }
+
+    [Test]
+    public async Task Handle_WhenBrandIsNull_ShouldTagAndSaveFood()
+    {
+        SetupUserProfileFound();
+        _senderMock.Setup(x => x.Send(It.IsAny<GenerateFoodTagsQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<FoodTagsResult>.Ok(new FoodTagsResult(["Poultry"], [])));
+        var command = new AddCustomFoodCommand(FoodName, null, SampleNutrition, "", null!, null, null, false);
+
+        var result = await CreateHandler().Handle(command, CancellationToken.None);
+
+        await Assert.That(result.IsSuccess).IsTrue();
+        _senderMock.Verify(x => x.Send(It.Is<GenerateFoodTagsQuery>(query => query.Brand == null),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _foodRepositoryMock.Verify(x => x.AddAsync(It.Is<Food>(food => food.Brand == null),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
     public async Task Handle_WhenBothTagsProvidedByUser_ShouldSkipAiCallAndSaveFoodWithProvidedTags()
     {
         // Arrange

@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using MealMind.Modules.AiChat.Application.Abstractions.Services;
+using MealMind.Modules.AiChat.Application.Features;
 using MealMind.Modules.AiChat.Application.Features.Payloads;
 using MealMind.Shared.Abstractions.Extensions;
 using MealMind.Shared.Contracts.Dto.AiChat;
@@ -8,9 +9,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
 using Microsoft.SemanticKernel.Connectors.Google;
-using Microsoft.SemanticKernel.Connectors.OpenAI;
 using ChatMessageContent = Microsoft.SemanticKernel.ChatMessageContent;
-using ChatResponseFormat = Microsoft.Extensions.AI.ChatResponseFormat;
 using TextContent = Microsoft.SemanticKernel.TextContent;
 
 namespace MealMind.Modules.AiChat.Infrastructure.Services.AIChatService;
@@ -19,8 +18,12 @@ public class AiChatService : IAiChatService
 {
     private readonly IChatCompletionService _chatCompletionService;
     private readonly JsonSerializerOptions _jsonSerializerOptions;
-    private static readonly string[] Value = ["title", "paragraphs", "keyPoints", "sources"];
-    private const int BaseTokens = 100;
+    private const int BaseTokens = 400;
+    private static readonly JsonSerializerOptions ChatInputOptions = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
 
     public AiChatService(IChatCompletionService chatCompletionService)
     {
@@ -32,90 +35,36 @@ public class AiChatService : IAiChatService
         };
     }
 
-    //mayby make it T GenerateStructuredResponseAsync<T>
-    public async Task<StructuredResponse> GenerateStructuredResponseAsync(string userPrompt, string documentsText,
-        List<ChatMessageContent> chatMessages, int responseTokensLimit,
-        CancellationToken cancellationToken = default)
-    {
-        var systemPrompt = PromptTemplate.ConversationPrompt(userPrompt, documentsText, responseTokensLimit);
+    public Task<StructuredResponse> GenerateStructuredResponseAsync(string userPrompt, string? documentsText,
+        List<ChatMessageContent> chatMessages, int responseTokensLimit, CancellationToken cancellationToken = default)
+        => GenerateChatResponseAsync(userPrompt, documentsText, null, chatMessages, responseTokensLimit, cancellationToken);
 
-        var systemMessage = new ChatMessageContent(AuthorRole.System, systemPrompt);
-        chatMessages.Add(systemMessage);
-
-        var userMessage = new ChatMessageContent(AuthorRole.User, userPrompt);
-        chatMessages.Add(userMessage);
-
-        var chatHistory = new ChatHistory(chatMessages);
-
-        var response = await _chatCompletionService.GetChatMessageContentsAsync(chatHistory, new GeminiPromptExecutionSettings
-        {
-            MaxTokens = BaseTokens + responseTokensLimit,
-            Temperature = 0.5f,
-            ThinkingConfig = new GeminiThinkingConfig { ThinkingBudget = 0 },
-            ResponseMimeType = "application/json"
-        }, cancellationToken: cancellationToken);
-
-        var responseText = response[0].Content;
-
-        if (string.IsNullOrWhiteSpace(responseText))
-            throw new ArgumentNullException(responseText);
-
-        if (!responseText.StartsWith('{') ||
-            !responseText.EndsWith('}'))
-        {
-            var repairedJson =
-                await AttemptJsonCorrectionAsync(userPrompt, responseText, documentsText, responseTokensLimit, cancellationToken);
-
-            return repairedJson;
-        }
-
-        var structuredResponse = JsonSerializer.Deserialize<StructuredResponse>(responseText, _jsonSerializerOptions)!;
-
-        return structuredResponse;
-    }
-
-    public async Task<StructuredResponse> GenerateStructuredResponseWithNutritionSummaryAsync(
-        string userPrompt,
-        string documentsText,
-        string nutritionSummary,
-        List<ChatMessageContent> chatMessages,
+    public Task<StructuredResponse> GenerateStructuredResponseWithNutritionSummaryAsync(
+        string userPrompt, string? documentsText, string nutritionSummary, List<ChatMessageContent> chatMessages,
         int responseTokensLimit, CancellationToken cancellationToken = default)
+        => GenerateChatResponseAsync(userPrompt, documentsText, nutritionSummary, chatMessages, responseTokensLimit, cancellationToken);
+
+    private async Task<StructuredResponse> GenerateChatResponseAsync(string userPrompt, string? documentsText,
+        string? nutritionSummary, List<ChatMessageContent> chatMessages, int responseTokensLimit, CancellationToken cancellationToken)
     {
-        var systemPrompt = PromptTemplate.ConversationPromptWithNutritionSummary(userPrompt, documentsText, nutritionSummary, responseTokensLimit);
-
-        var systemMessage = new ChatMessageContent(AuthorRole.System, systemPrompt);
-        chatMessages.Add(systemMessage);
-
-        var userMessage = new ChatMessageContent(AuthorRole.User, userPrompt);
-        chatMessages.Add(userMessage);
-
-        var chatHistory = new ChatHistory(chatMessages);
+        var references = string.IsNullOrWhiteSpace(documentsText) ? null : documentsText;
+        var systemPrompt = PromptTemplate.ConversationPrompt(references is not null, nutritionSummary is not null, responseTokensLimit);
+        var chatHistory = new ChatHistory(systemPrompt);
+        chatHistory.AddRange(chatMessages);
+        chatHistory.AddUserMessage(JsonSerializer.Serialize(new
+        {
+            question = userPrompt,
+            references,
+            nutritionReport = nutritionSummary
+        }, ChatInputOptions));
 
         var response = await _chatCompletionService.GetChatMessageContentsAsync(chatHistory, new GeminiPromptExecutionSettings
         {
             MaxTokens = BaseTokens + responseTokensLimit,
-            Temperature = 0.5f,
-            ThinkingConfig = new GeminiThinkingConfig { ThinkingBudget = 0 },
             ResponseMimeType = "application/json"
         }, cancellationToken: cancellationToken);
 
-        var responseText = response[0].Content;
-
-        if (string.IsNullOrWhiteSpace(responseText))
-            throw new ArgumentNullException(responseText);
-
-        if (!responseText.StartsWith('{') ||
-            !responseText.EndsWith('}'))
-        {
-            var repairedJson =
-                await AttemptJsonCorrectionAsync(userPrompt, responseText, documentsText, responseTokensLimit, cancellationToken);
-
-            return repairedJson;
-        }
-
-        var structuredResponse = JsonSerializer.Deserialize<StructuredResponse>(responseText, _jsonSerializerOptions)!;
-
-        return structuredResponse;
+        return ParseResponse<StructuredResponse>(response);
     }
 
     public async Task<AnalyzedImageStructuredResponse> AnalyzeImageWithPromptAsync(
@@ -131,7 +80,7 @@ public class AiChatService : IAiChatService
 
         var complexUserMessage = new ChatMessageContent(AuthorRole.User, [
             new TextContent(userPrompt ?? string.Empty),
-            new ImageContent(imageBytes, "image/jpeg")
+            CreateImageContent(imageBytes)
         ]);
 
         chatHistory.AddRange([systemMessage, complexUserMessage]);
@@ -139,17 +88,10 @@ public class AiChatService : IAiChatService
         var response = await _chatCompletionService.GetChatMessageContentsAsync(chatHistory, new GeminiPromptExecutionSettings
         {
             MaxTokens = 2000,
-            Temperature = 0.3f,
-            ThinkingConfig = new GeminiThinkingConfig { ThinkingBudget = 0 },
             ResponseMimeType = "application/json"
         }, cancellationToken: cancellationToken);
 
-        var responseText = response[0].Content;
-
-        if (string.IsNullOrWhiteSpace(responseText))
-            throw new InvalidOperationException("Vision model returned empty response");
-
-        var structuredResponse = JsonSerializer.Deserialize<AnalyzedImageStructuredResponse>(responseText, _jsonSerializerOptions)!;
+        var structuredResponse = ParseResponse<AnalyzedImageStructuredResponse>(response);
         var structuredResponseWithImage = structuredResponse with { ImageBytes = imageBytes.ToArray() };
 
         return structuredResponseWithImage;
@@ -163,7 +105,7 @@ public class AiChatService : IAiChatService
         if (imageFile is { Length: > 0 })
         {
             var imageBytes = await imageFile.ToReadOnlyMemoryByteArrayAsync(cancellationToken);
-            userContent.Add(new ImageContent(imageBytes, "image/jpeg"));
+            userContent.Add(CreateImageContent(imageBytes));
         }
 
         var complexUserMessage = new ChatMessageContent(AuthorRole.User, userContent);
@@ -172,18 +114,11 @@ public class AiChatService : IAiChatService
 
         var response = await _chatCompletionService.GetChatMessageContentsAsync(chatHistory, new GeminiPromptExecutionSettings
         {
-            MaxTokens = 600,
-            Temperature = 0.3f,
-            ThinkingConfig = new GeminiThinkingConfig { ThinkingBudget = 0 },
+            MaxTokens = 1000,
             ResponseMimeType = "application/json"
         }, cancellationToken: cancellationToken);
 
-        var responseText = response[0].Content;
-
-        if (string.IsNullOrWhiteSpace(responseText))
-            throw new ArgumentNullException(responseText);
-
-        var foodDto = JsonSerializer.Deserialize<FoodDto>(responseText, _jsonSerializerOptions)!;
+        var foodDto = ParseResponse<FoodDto>(response);
 
         var n = foodDto.NutritionPer100G;
         var computedCalories = Math.Round((n.Protein * 4m) + (n.Carbohydrates * 4m) + (n.Fat * 9m), 1);
@@ -202,89 +137,26 @@ public class AiChatService : IAiChatService
 
         var response = await _chatCompletionService.GetChatMessageContentsAsync(chatHistory, new GeminiPromptExecutionSettings
         {
-            MaxTokens = 300,
-            Temperature = 0.2f,
-            ThinkingConfig = new GeminiThinkingConfig { ThinkingBudget = 0 },
+            MaxTokens = 700,
             ResponseMimeType = "application/json"
         }, cancellationToken: cancellationToken);
 
-        var responseText = response[0].Content;
-
-        if (string.IsNullOrWhiteSpace(responseText))
-            throw new ArgumentNullException(responseText);
-
-        var foodTagsResult = JsonSerializer.Deserialize<FoodTagsResult>(responseText, _jsonSerializerOptions)!;
-
-        return foodTagsResult;
+        return ParseResponse<FoodTagsResult>(response);
     }
 
-    private async Task<StructuredResponse> AttemptJsonCorrectionAsync(string originalQuestion, string malformedJson, string documentsText,
-        int responseTokensLimit,
-        CancellationToken cancellationToken = default)
+    private static ImageContent CreateImageContent(ReadOnlyMemory<byte> bytes)
+        => new(bytes, ImageUpload.DetectMimeType(bytes.Span)
+                      ?? throw new ArgumentException("Image must be a JPEG or PNG.", nameof(bytes)));
+
+    // One reserved call = one Gemini request: an unreadable answer is an error for the caller, not a reason for another paid call.
+    private T ParseResponse<T>(IReadOnlyList<ChatMessageContent> response)
     {
-        var systemPrompt =
-            $$"""
-              You are a JSON correction assistant. Fix the malformed JSON response below.
+        var responseText = response.FirstOrDefault()?.Content;
 
-              ═══════════════════════════════════════════════════════════════
-              📚 REFERENCE DOCUMENTS
-              ═══════════════════════════════════════════════════════════════
-              {{documentsText}}
+        if (string.IsNullOrWhiteSpace(responseText))
+            throw new JsonException("The AI model returned an empty response.");
 
-              ═══════════════════════════════════════════════════════════════
-              🧩 TASK
-              ═══════════════════════════════════════════════════════════════
-              User question: "{{originalQuestion}}"
-
-              Fix the malformed JSON below to match this schema:
-              {
-                "Title": "string",
-                "Paragraphs": ["string", "string", ...],
-                "KeyPoints": ["string", "string", ...]
-              }
-
-              RULES:
-              1. Output ONLY valid JSON - NO markdown, NO explanations
-              2. Keep the content meaning intact
-              3. Ensure proper escaping of quotes and special characters
-              4. Title: Specific to user question
-              5. Paragraphs: 2-4 detailed paragraphs with factual data from documents
-              6. KeyPoints: 3-7 concise bullet points
-
-              Example:
-              {
-                "Title": "Protein Requirements for Fat Loss",
-                "Paragraphs": [
-                  "During a cutting phase, protein intake should be 2.0–2.4g per kg of body weight."
-                ],
-                "KeyPoints": [
-                  "Cutting phase: 2.0–2.4 g/kg body weight"
-                ]
-              }
-
-              ═══════════════════════════════════════════════════════════════
-              MALFORMED JSON TO FIX:
-              ═══════════════════════════════════════════════════════════════
-              {{malformedJson}}
-
-              Output corrected JSON (first character '{', last character '}'):
-              """;
-
-        var response = await _chatCompletionService.GetChatMessageContentAsync(systemPrompt, new OpenAIPromptExecutionSettings
-        {
-            ChatSystemPrompt = systemPrompt,
-            MaxTokens = responseTokensLimit,
-            Temperature = 0.5f,
-            ResponseFormat = ChatResponseFormat.ForJsonSchema<StructuredResponse>()
-            // WebSearchOptions = null
-            // ReasoningEffort = ChatReasoningEffortLevel.Medium
-            // ReasoningEffort = "medium"
-        }, cancellationToken: cancellationToken);
-
-        var responseText = response.Content;
-
-        var repairedJson = JsonSerializer.Deserialize<StructuredResponse>(responseText!)!;
-
-        return repairedJson;
+        return JsonSerializer.Deserialize<T>(responseText, _jsonSerializerOptions)
+               ?? throw new JsonException("The AI model returned an empty JSON document.");
     }
 }

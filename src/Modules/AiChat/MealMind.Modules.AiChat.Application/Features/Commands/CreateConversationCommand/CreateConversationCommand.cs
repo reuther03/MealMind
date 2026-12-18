@@ -1,14 +1,14 @@
 ﻿using System.Text.Json;
 using MealMind.Modules.AiChat.Application.Abstractions.Database;
 using MealMind.Modules.AiChat.Application.Abstractions.Services;
+using MealMind.Modules.AiChat.Application.Options;
+using MealMind.Modules.AiChat.Domain.AiUsage;
 using MealMind.Modules.AiChat.Domain.Conversation;
 using MealMind.Shared.Abstractions.QueriesAndCommands.Commands;
 using MealMind.Shared.Abstractions.Services;
 using MealMind.Shared.Contracts.Dto.AiChat;
 using MealMind.Shared.Contracts.Result;
-using Microsoft.SemanticKernel;
-using Microsoft.SemanticKernel.ChatCompletion;
-using SharpToken;
+using Microsoft.Extensions.Options;
 
 namespace MealMind.Modules.AiChat.Application.Features.Commands.CreateConversationCommand;
 
@@ -17,95 +17,84 @@ public record CreateConversationCommand(string Prompt) : ICommand<StructuredResp
     public sealed class Handler : ICommandHandler<CreateConversationCommand, StructuredResponse>
     {
         private readonly IAiChatService _aiChatService;
+        private readonly IAiUsageLimiter _aiUsageLimiter;
         private readonly IConversationRepository _conversationRepository;
         private readonly IAiChatUserRepository _aiChatUserRepository;
         private readonly IUserService _userService;
         private readonly IDocumentRepository _documentRepository;
         private readonly IEmbeddingService _embeddingService;
+        private readonly IOptionsSnapshot<ConfigOptions> _configOptions;
         private readonly IUnitOfWork _unitOfWork;
 
         public Handler(IConversationRepository conversationRepository, IAiChatUserRepository aiChatUserRepository,
             IUserService userService,
             IDocumentRepository documentRepository,
             IEmbeddingService embeddingService,
-            IUnitOfWork unitOfWork, IAiChatService aiChatService)
+            IOptionsSnapshot<ConfigOptions> configOptions,
+            IUnitOfWork unitOfWork, IAiChatService aiChatService, IAiUsageLimiter aiUsageLimiter)
         {
             _conversationRepository = conversationRepository;
             _aiChatUserRepository = aiChatUserRepository;
             _userService = userService;
             _documentRepository = documentRepository;
             _embeddingService = embeddingService;
+            _configOptions = configOptions;
 
             _unitOfWork = unitOfWork;
             _aiChatService = aiChatService;
+            _aiUsageLimiter = aiUsageLimiter;
         }
 
         public async Task<Result<StructuredResponse>> Handle(CreateConversationCommand command, CancellationToken cancellationToken)
         {
+            if (_userService.UserId is null)
+                return Result<StructuredResponse>.Unauthorized("User is not authenticated.");
+
             var aiUser = await _aiChatUserRepository.GetByUserIdAsync(_userService.UserId, cancellationToken);
             if (aiUser is null)
                 return Result<StructuredResponse>.NotFound("user not found.");
 
-            var userDailyPromptsCount = await _conversationRepository.GetUserDailyConversationPromptsCountAsync(aiUser.Id, cancellationToken);
-
-            if (aiUser.DailyPromptsLimit != -1 &&
-                userDailyPromptsCount >= aiUser.DailyPromptsLimit)
-            {
-                return Result<StructuredResponse>.BadRequest("Daily prompts limit exceeded.");
-            }
-
-            if (aiUser.ConversationsLimit != -1 &&
-                aiUser.ActiveConversations >= aiUser.ConversationsLimit)
+            var activeConversations = await _conversationRepository.CountAsync(aiUser.Id, cancellationToken);
+            if (!aiUser.CanStartConversation(activeConversations))
             {
                 return Result<StructuredResponse>.BadRequest("Active conversations limit exceeded.");
             }
 
             var conversation = Conversation.Create(aiUser.Id);
-            aiUser.IncrementActiveConversations();
 
-            var systemInstruction = new ChatMessageContent(AuthorRole.System,
-                """
-                Your are a helpful assistant that helps users to plan their meals and nutrition. Provide recipes, nutritional information,
-                and meal suggestions based on user preferences and dietary needs.
-                """);
+            const string systemInstruction = "You are MealMind's nutrition and fitness assistant.";
 
-            var aiChatSystemMessage = AiChatMessage.Create(conversation.Id, AiChatRole.System, systemInstruction.Content!, Guid.Empty);
+            var aiChatSystemMessage = AiChatMessage.Create(conversation.Id, AiChatRole.System, systemInstruction, Guid.Empty);
             conversation.AddMessage(aiChatSystemMessage);
 
-            var encoding = GptEncoding.GetEncoding("o200k_base");
+            if (AiTokenCounter.Count(command.Prompt) > aiUser.PromptTokensLimit)
+                return Result<StructuredResponse>.BadRequest(AiTokenCounter.PromptLimitMessage);
 
-            if (encoding.CountTokens(command.Prompt) > aiUser.PromptTokensLimit)
-                return Result<StructuredResponse>.BadRequest("Prompt exceeds the token limit.");
+            var userInputEmbeddings = await _embeddingService.GenerateQueryEmbeddingAsync(command.Prompt, cancellationToken);
+            var relevantDocuments = await _documentRepository.GetRelevantDocumentsAsync(userInputEmbeddings.ToArray(), maxDistance: _configOptions.Value.MaxDistance, cancellationToken: cancellationToken);
 
-            var userInputEmbeddings = await _embeddingService.GenerateEmbeddingAsync(command.Prompt, cancellationToken);
-            var relevantDocuments = await _documentRepository.GetRelevantDocumentsAsync(userInputEmbeddings.ToArray(), cancellationToken);
+            var documentsText = relevantDocuments.Count != 0 ? string.Join("\n\n",
+                relevantDocuments.Select(x => $"Content: {x.Content}")) : null;
 
-            if (!relevantDocuments.Any())
-                return Result<StructuredResponse>.BadRequest("No relevant documents found.");
-
-            var documentsText = string.Join("\n\n",
-                relevantDocuments.Select(x => $"Content: {x.Content}"));
-
-            var userMessage = new ChatMessageContent(AuthorRole.User, command.Prompt);
             var aiChatUserMessage = AiChatMessage.Create(conversation.Id, AiChatRole.User, command.Prompt, aiChatSystemMessage.Id);
 
             conversation.AddMessage(aiChatUserMessage);
 
-            var messages = new List<ChatMessageContent>
-            {
-                systemInstruction,
-                userMessage
-            };
+            // No history yet: the service adds the instructions and the question itself.
+            var aiResult = await _aiUsageLimiter.ExecuteAsync(aiUser.Id, aiUser.Tier, AiUsageKind.Chat,
+                () => _aiChatService.GenerateStructuredResponseAsync(
+                    command.Prompt,
+                    documentsText,
+                    [],
+                    aiUser.ResponseTokensLimit,
+                    cancellationToken
+                ), cancellationToken);
 
-            var response = await _aiChatService.GenerateStructuredResponseAsync(
-                command.Prompt,
-                documentsText,
-                messages,
-                aiUser.ResponseTokensLimit,
-                cancellationToken
-            );
+            if (!aiResult.IsSuccess)
+                return aiResult;
 
-            var responseString = JsonSerializer.Serialize(response);
+            var response = aiResult.Value!;
+            var responseString = JsonSerializer.Serialize(response, AssistantResponseJson.Options);
 
             var assistantMessage = AiChatMessage.Create(conversation.Id, AiChatRole.Assistant, responseString, aiChatUserMessage.Id);
             conversation.AddMessage(assistantMessage);

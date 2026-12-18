@@ -1,4 +1,5 @@
-﻿using MealMind.Shared.Abstractions.Exception;
+﻿using System.Text.Json.Serialization;
+using MealMind.Shared.Abstractions.Exception;
 using MealMind.Shared.Abstractions.Kernel.Primitives;
 
 namespace MealMind.Modules.Training.Domain.TrainingPlan;
@@ -13,6 +14,7 @@ public record CardioDetails : ValueObject
     public string? Notes { get; init; }
     public int? CaloriesEstimated { get; init; }
 
+    [JsonConstructor]
     private CardioDetails(
         int? durationInMinutes,
         decimal? distanceInKm,

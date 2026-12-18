@@ -68,8 +68,8 @@ public record IdentityUserCreatedEventHandler : IEventHandler<IdentityUserCreate
                     userProfile.Id)
                 : NutritionTarget.CreateFromPercentages(
                     targetPayload.Calories,
-                    targetPayload.NutritionInPercentPayload!.CarbohydratesInPercent,
-                    targetPayload.NutritionInPercentPayload.ProteinInPercent,
+                    targetPayload.NutritionInPercentPayload!.ProteinInPercent,
+                    targetPayload.NutritionInPercentPayload.CarbohydratesInPercent,
                     targetPayload.NutritionInPercentPayload.FatsInPercent,
                     targetPayload.WaterIntake,
                     userProfile.Id);
@@ -83,23 +83,10 @@ public record IdentityUserCreatedEventHandler : IEventHandler<IdentityUserCreate
         for (var i = 0; i < 90; i++)
         {
             var logDate = today.AddDays(i);
-            var calorieTarget = userProfile.NutritionTargets
-                .FirstOrDefault(x => x.ActiveDays
-                    .Any(z => z.DayOfWeek == logDate.DayOfWeek));
+            var caloriesGoal = userProfile.GetCaloriesGoalFor(logDate.DayOfWeek)
+                               ?? throw new InvalidOperationException($"No nutrition target found for {logDate.DayOfWeek}.");
 
-            if (calorieTarget == null)
-                throw new InvalidOperationException(
-                    $"No nutrition target found for {logDate.DayOfWeek}.");
-
-            var dailyLog = DailyLog.Create(logDate, null, calorieTarget.Calories, userProfile.Id);
-
-            foreach (var type in Enum.GetValues<MealType>())
-            {
-                var meal = Meal.Initialize(type, userProfile.Id);
-                dailyLog.AddMeal(meal);
-            }
-
-            dailyLogs.Add(dailyLog);
+            dailyLogs.Add(DailyLog.CreateWithMeals(logDate, caloriesGoal, userProfile.Id));
         }
 
         await _dailyLogRepository.AddRangeAsync(dailyLogs, cancellationToken);

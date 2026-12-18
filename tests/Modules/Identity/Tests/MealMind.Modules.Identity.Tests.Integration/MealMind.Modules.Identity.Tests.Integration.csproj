@@ -7,6 +7,14 @@
     </PropertyGroup>
 
     <ItemGroup>
+      <ProjectReference Include="..\..\..\..\..\src\Modules\Identity\MealMind.Modules.Identity.Application\MealMind.Modules.Identity.Application.csproj" />
+      <ProjectReference Include="..\..\..\..\..\src\Modules\Identity\MealMind.Modules.Identity.Domain\MealMind.Modules.Identity.Domain.csproj" />
+      <ProjectReference Include="..\..\..\..\..\src\Modules\Identity\MealMind.Modules.Identity.Infrastructure\MealMind.Modules.Identity.Infrastructure.csproj" />
+      <ProjectReference Include="..\..\..\..\..\src\Modules\Nutrition\MealMind.Modules.Nutrition.Application\MealMind.Modules.Nutrition.Application.csproj" />
+      <ProjectReference Include="..\..\..\..\..\src\Modules\Nutrition\MealMind.Modules.Nutrition.Domain\MealMind.Modules.Nutrition.Domain.csproj" />
+      <ProjectReference Include="..\..\..\..\..\src\Modules\Nutrition\MealMind.Modules.Nutrition.Infrastructure\MealMind.Modules.Nutrition.Infrastructure.csproj" />
+      <ProjectReference Include="..\..\..\..\..\src\Services\MealMind.Services.Outbox\MealMind.Services.Outbox.csproj" />
+      <ProjectReference Include="..\..\..\..\..\src\Shared\MealMind.Shared.Infrastructure\MealMind.Shared.Infrastructure.csproj" />
       <ProjectReference Include="..\..\..\..\Shared\MealMind.Shared.Tests\MealMind.Shared.Tests.csproj" />
     </ItemGroup>
 

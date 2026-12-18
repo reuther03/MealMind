@@ -1,0 +1,136 @@
+@using System.Globalization
+@using MealMind.Shared.Contracts.Dto.Training
+
+@* Post-workout summary built from the SessionComparisonDto returned by POST .../end. *@
+<div class="summary">
+    <div class="summary-hero">
+        <span class="summary-hero-icon"><Icon Name="trophy" Size="28"/></span>
+        <h1 class="summary-title">Workout complete</h1>
+        <p class="text-muted text-sm">
+            @SessionName · @Comparison.EndedAt.ToLocalTime().ToString("ddd, MMM d, HH:mm")
+        </p>
+    </div>
+
+    @if (Comparison.Previous is null)
+    {
+        <p class="summary-note">First workout of this plan - next time you'll see your progress here.</p>
+    }
+    else if (Comparison.PreviousEndedAt is not null)
+    {
+        <p class="summary-note">Compared with @Comparison.PreviousEndedAt.Value.ToLocalTime().ToString("ddd, MMM d").</p>
+    }
+
+    <div class="summary-grid">
+        @Tile("Exercises", Comparison.Current.ExercisesCount, Comparison.Previous?.ExercisesCount, "")
+        @Tile("Sets", Comparison.Current.TotalSets, Comparison.Previous?.TotalSets, "")
+        @Tile("Volume", Comparison.Current.TotalVolume, Comparison.Previous?.TotalVolume, "kg")
+        @Tile("Cardio", Comparison.Current.CardioDurationInMinutes, Comparison.Previous?.CardioDurationInMinutes, "min")
+    </div>
+
+    @if (Comparison.Exercises.Count > 0)
+    {
+        <h2 class="summary-section-title">Exercises</h2>
+        <div class="summary-list">
+            @foreach (var ex in Comparison.Exercises)
+            {
+                var isRecord = ex.WeightDelta > 0 || (ex.WeightDelta == 0 && ex.RepsDelta > 0);
+                <div class="summary-row">
+                    <div class="summary-row-main">
+                        <div class="summary-row-name">
+                            @if (isRecord)
+                            {
+                                <Icon Name="trophy" Size="14" Class="summary-record"/>
+                            }
+                            <span>@ex.ExerciseName</span>
+                        </div>
+                        @if (ex.CurrentBestWeight is not null)
+                        {
+                            <div class="summary-row-detail">
+                                Best: @Num(ex.CurrentBestWeight) kg × @ex.CurrentBestReps
+                                @if (ex.PreviousBestWeight is not null)
+                                {
+                                    <span class="text-muted"> (was @Num(ex.PreviousBestWeight) kg × @ex.PreviousBestReps)</span>
+                                }
+                            </div>
+                        }
+                        else if (ex.CurrentDurationInMinutes is not null || ex.CurrentDistanceInKm is not null)
+                        {
+                            <div class="summary-row-detail">
+                                @(ex.CurrentDurationInMinutes is null ? null : $"{ex.CurrentDurationInMinutes} min")
+                                @(ex.CurrentDistanceInKm is null ? null : $" · {Num(ex.CurrentDistanceInKm)} km")
+                                @(ex.CurrentCaloriesBurned is null ? null : $" · {ex.CurrentCaloriesBurned} kcal")
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="summary-row-detail text-muted">No results logged</div>
+                        }
+                    </div>
+                    @if (ex.WeightDelta is not null)
+                    {
+                        @Delta(ex.WeightDelta, "kg")
+                    }
+                    else if (ex.DurationDelta is not null)
+                    {
+                        @Delta(ex.DurationDelta, "min")
+                    }
+                    else if (ex.PreviousBestWeight is null && ex.PreviousDurationInMinutes is null)
+                    {
+                        <span class="badge badge-muted">New</span>
+                    }
+                </div>
+            }
+        </div>
+    }
+
+    <a href="@TrainingUi.PlanUrl(PlanId)" class="btn btn-primary btn-block btn-lg mt-6">Back to plan</a>
+</div>
+
+@code {
+
+    [Parameter, EditorRequired]
+    public SessionComparisonDto Comparison { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public Guid PlanId { get; set; }
+
+    [Parameter]
+    public string? SessionName { get; set; }
+
+    private static string Num(decimal? value)
+        => value?.ToString("0.##", CultureInfo.InvariantCulture) ?? "-";
+
+    private static RenderFragment Tile(string label, decimal current, decimal? previous, string unit) => __builder =>
+    {
+        <div class="summary-tile">
+            <div class="summary-tile-label">@label</div>
+            <div class="summary-tile-value">@Num(current)<span class="summary-tile-unit">@unit</span></div>
+            @if (previous is not null)
+            {
+                @Delta(current - previous.Value, unit)
+            }
+        </div>
+    };
+
+    private static RenderFragment Delta(decimal? delta, string unit) => __builder =>
+    {
+        if (delta is null)
+            return;
+
+        var (css, icon, text) = delta.Value switch
+        {
+            > 0 => ("up", "arrow-up", $"+{Num(delta)} {unit}"),
+            < 0 => ("down", "arrow-down", $"{Num(delta)} {unit}"),
+            _ => ("same", "", "same")
+        };
+
+        <span class="delta delta-@css">
+            @if (!string.IsNullOrEmpty(icon))
+            {
+                <Icon Name="@icon" Size="12"/>
+            }
+            @text.Trim()
+        </span>
+    };
+
+}

@@ -1,0 +1,124 @@
+.progress-page {
+    display: flex;
+    flex-direction: column;
+}
+
+.range-toggle {
+    margin-bottom: var(--space-4);
+}
+
+.range-toggle .toggle-btn.active {
+    color: white;
+}
+
+.progress-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    margin-bottom: var(--space-4);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+}
+
+.progress-card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    /* room for chart tooltips that open above the plot */
+    margin-bottom: var(--space-4);
+}
+
+.progress-card-title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    font-size: var(--text-base);
+}
+
+.progress-card-figure {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    text-align: right;
+}
+
+.progress-card-figure strong {
+    font-size: var(--text-lg);
+    color: var(--text-primary);
+}
+
+.chart-note {
+    margin: 0;
+}
+
+.data-table summary {
+    cursor: pointer;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+
+.data-table table {
+    width: 100%;
+    margin-top: var(--space-2);
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+}
+
+.data-table th,
+.data-table td {
+    padding: var(--space-1) 0;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    color: var(--text-secondary);
+}
+
+.data-table th {
+    font-weight: var(--font-medium);
+    color: var(--text-tertiary);
+}
+
+.data-table td:not(:first-child),
+.data-table th:not(:first-child) {
+    text-align: right;
+}
+
+.week-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.week-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.week-row:last-child {
+    border-bottom: none;
+}
+
+.week-row-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.week-range {
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+}
+
+.week-avg {
+    color: var(--text-primary);
+}
+
+.week-delta {
+    min-width: 64px;
+    justify-content: center;
+}

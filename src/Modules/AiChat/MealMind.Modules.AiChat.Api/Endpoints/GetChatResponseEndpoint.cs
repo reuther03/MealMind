@@ -17,6 +17,8 @@ public class GetChatResponseEndpoint : EndpointBase
                     var result = await sender.Send(command with { ConversationId = conversationId });
                     return result;
                 })
+            .RequireAuthorization()
+            .RequireRateLimiting(RateLimitPolicies.Ai)
             .WithDocumentation(
                 "Get Chat Response",
                 "Sends a message to an existing conversation and receives a structured AI response with RAG (Retrieval-Augmented Generation). The response includes relevant sources from the knowledge base. Requires authentication.",

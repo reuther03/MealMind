@@ -16,16 +16,18 @@ internal class ConversationRepository : Repository<Conversation, AiChatDbContext
         _dbContext = dbContext;
     }
 
-    public async Task<Conversation?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
-        => await _dbContext.ChatConversations
-            .Include(x => x.ChatMessages)
-            .FirstOrDefaultAsync(x => x.Id == ConversationId.From(id), cancellationToken);
-
-    public async Task<int> GetUserDailyConversationPromptsCountAsync(Guid aiChatUserId, CancellationToken cancellationToken = default)
+    public async Task<Conversation?> GetByIdAsync(Guid aiChatUserId, Guid id, CancellationToken cancellationToken = default)
         => await _dbContext.ChatConversations
             .Include(x => x.ChatMessages)
             .Where(x => x.UserId == UserId.From(aiChatUserId))
-            .SelectMany(x => x.ChatMessages
-                .Where(z => z.Role == AiChatRole.User && z.CreatedAt.Date == DateTime.UtcNow.Date))
-            .CountAsync(cancellationToken);
+            .FirstOrDefaultAsync(x => x.Id == ConversationId.From(id), cancellationToken);
+
+    public async Task<int> CountAsync(UserId userId, CancellationToken cancellationToken = default)
+        => await _dbContext.ChatConversations.CountAsync(x => x.UserId == userId, cancellationToken);
+
+    // One SQL DELETE with the owner in the condition; the database removes the messages (cascade).
+    public async Task<bool> DeleteAsync(UserId userId, ConversationId id, CancellationToken cancellationToken = default)
+        => await _dbContext.ChatConversations
+            .Where(x => x.Id == id && x.UserId == userId)
+            .ExecuteDeleteAsync(cancellationToken) > 0;
 }

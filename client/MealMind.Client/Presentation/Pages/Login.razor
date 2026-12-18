@@ -1,14 +1,15 @@
 @page "/login"
+@layout EmptyLayout
 @using System.ComponentModel.DataAnnotations
-@using MealMind.Shared.Contracts.Dto.Identity
-@using MealMind.Client.Infrastructure.Abstractions
-@using MealMind.Client.Application.State
 @inject IApiClient ApiClient
 @inject AuthState AuthState
 @inject NavigationManager Navigation
 
+<PageTitle>Sign in · MealMind</PageTitle>
+
 <div class="login-page">
     <div class="login-header">
+        <Logo Size="56" Class="login-logo"/>
         <h1>Welcome back</h1>
         <p class="text-muted">Sign in to continue</p>
     </div>
@@ -17,23 +18,20 @@
         <DataAnnotationsValidator/>
 
         <div class="form-group">
-            <label class="form-label">Email</label>
-            <InputText @bind-Value="_model.Email" class="input" placeholder="your@email.com"/>
+            <label class="form-label" for="login-email">Email</label>
+            <InputText id="login-email" type="email" @bind-Value="_model.Email" class="input"
+                       placeholder="your@email.com" autocomplete="email"/>
             <ValidationMessage For="@(() => _model.Email)"/>
         </div>
 
         <div class="form-group">
-            <label class="form-label">Password</label>
-            <InputText @bind-Value="_model.Password" type="password" class="input" placeholder="Enter your password"/>
+            <label class="form-label" for="login-password">Password</label>
+            <InputText id="login-password" @bind-Value="_model.Password" type="password" class="input"
+                       placeholder="Enter your password" autocomplete="current-password"/>
             <ValidationMessage For="@(() => _model.Password)"/>
         </div>
 
-        @if (!string.IsNullOrEmpty(_errorMessage))
-        {
-            <div class="error-message">
-                @_errorMessage
-            </div>
-        }
+        <ErrorAlert Message="@_errorMessage"/>
 
         <button type="submit" class="btn btn-primary btn-block btn-lg" disabled="@_isLoading">
             @if (_isLoading)
@@ -49,7 +47,7 @@
     </EditForm>
 
     <div class="login-footer">
-        <p class="text-muted text-sm">Don't have an account? <a href="/register">Sign up</a></p>
+        <p class="text-muted text-sm">Don't have an account? <a href="register">Sign up</a></p>
     </div>
 </div>
 
@@ -57,6 +55,12 @@
     private readonly LoginModel _model = new();
     private bool _isLoading;
     private string? _errorMessage;
+
+    protected override void OnInitialized()
+    {
+        if (AuthState.IsAuthenticated)
+            Navigation.NavigateTo("", replace: true);
+    }
 
     private async Task HandleLogin()
     {
@@ -71,30 +75,28 @@
                 password = _model.Password
             });
 
-            if (result is { IsSuccess: true, Value: not null })
+            if (result is not { IsSuccess: true, Value: not null })
             {
-                // Store authentication state
-                var identity = new IdentityDto
-                {
-                    Id = result.Value.UserId.ToString(),
-                    Username = result.Value.Username,
-                    Email = result.Value.Email,
-                    SubscriptionTier = "Free"
-                };
-
-                await AuthState.LoginAsync(identity, result.Value.Token);
-
-                // Optionally redirect to home page
-                Navigation.NavigateTo("/");
+                _errorMessage = result.Message ?? "Login failed.";
+                return;
             }
-            else
+
+            // Store the session first so the token is available for the next call.
+            await AuthState.LoginAsync(new IdentityDto
             {
-                _errorMessage = result.Message ?? "Login failed";
-            }
-        }
-        catch (Exception ex)
-        {
-            _errorMessage = $"Error: {ex.Message}";
+                Id = result.Value.UserId.ToString(),
+                Username = result.Value.Username,
+                Email = result.Value.Email,
+                SubscriptionTier = string.Empty
+            }, result.Value.Token);
+
+            // Fill in the real profile (subscription tier) from the API.
+            var me = await ApiClient.GetAsync<IdentityDto>($"{IApiClient.IdentityModulePrefix}/identity/me");
+            if (me is { IsSuccess: true, Value: not null })
+                await AuthState.UpdateUserAsync(me.Value);
+
+            if (AuthState.IsAuthenticated)
+                Navigation.NavigateTo("");
         }
         finally
         {

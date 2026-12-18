@@ -1,0 +1,231 @@
+@page "/training/{PlanId:guid}"
+@using MealMind.Shared.Contracts.Dto.Training
+@inject IApiClient ApiClient
+@inject NavigationManager Navigation
+
+<PageTitle>@(_plan?.Name ?? "Plan") · MealMind</PageTitle>
+
+<div class="plan-page">
+    <PageHeader Title="@(_plan?.Name ?? "Training plan")"
+                Subtitle="@(_plan is null ? null : $"Every {_plan.PlannedOn}")"
+                BackHref="/training"/>
+
+    @if (_isLoading)
+    {
+        <LoadingState Text="Loading plan..."/>
+    }
+    else if (_plan is null)
+    {
+        <ErrorAlert Message="@(_errorMessage ?? "Plan not found.")" OnRetry="LoadPlan"/>
+    }
+    else
+    {
+        <ErrorAlert Message="@_errorMessage" OnDismiss="() => _errorMessage = null"/>
+
+        @foreach (var session in InProgress)
+        {
+            <a href="@TrainingUi.SessionUrl(PlanId, session.Id)" class="in-progress-banner">
+                <span class="in-progress-pulse" aria-hidden="true"></span>
+                <div class="in-progress-text">
+                    <strong>@session.Name in progress</strong>
+                    <span>Started @session.StartedAt!.Value.ToLocalTime().ToString("HH:mm") · tap to continue</span>
+                </div>
+                <Icon Name="chevron-right" Size="18"/>
+            </a>
+        }
+
+        <section class="plan-section">
+            <div class="plan-section-header">
+                <h2 class="plan-section-title">Workouts</h2>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="ToggleCreateForm">
+                    <Icon Name="@(_showCreateForm ? "x" : "plus")" Size="16"/>
+                    <span>@(_showCreateForm ? "Cancel" : "New workout")</span>
+                </button>
+            </div>
+
+            @if (_showCreateForm)
+            {
+                <div class="card mb-4">
+                    <div class="form-group">
+                        <label class="form-label" for="workout-name">Workout name</label>
+                        <input id="workout-name" class="input" maxlength="100" placeholder="e.g. Upper body A"
+                               @bind="_newName" @bind:event="oninput"/>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="workout-description">Description (optional)</label>
+                        <input id="workout-description" class="input" maxlength="500"
+                               placeholder="Focus, notes..." @bind="_newDescription"/>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-block"
+                            disabled="@(_isBusy || !IsNewWorkoutValid)" @onclick="CreateWorkout">
+                        <span>Create &amp; add exercises</span>
+                    </button>
+                </div>
+            }
+
+            @if (Templates.Count == 0 && !_showCreateForm)
+            {
+                <EmptyState IconName="dumbbell" Title="No workouts yet"
+                            Text="A workout is a template: add exercises once, then start it every week."/>
+            }
+
+            @foreach (var template in Templates)
+            {
+                <div class="session-card">
+                    <a href="@TrainingUi.SessionUrl(PlanId, template.Id)" class="session-card-body">
+                        <div class="session-card-title">@template.Name</div>
+                        @if (!string.IsNullOrWhiteSpace(template.Description))
+                        {
+                            <div class="session-card-text">@template.Description</div>
+                        }
+                        <div class="session-card-text">
+                            @(template.ExerciseNames.Count == 0
+                                ? "No exercises yet - tap to add"
+                                : string.Join(" · ", template.ExerciseNames))
+                        </div>
+                    </a>
+                    <button type="button" class="btn btn-primary btn-sm"
+                            disabled="@(_isBusy || template.ExerciseNames.Count == 0)"
+                            title="@(template.ExerciseNames.Count == 0 ? "Add exercises first" : "Start this workout")"
+                            @onclick="() => StartFrom(template.Id)">
+                        <Icon Name="play" Size="14"/>
+                        <span>Start</span>
+                    </button>
+                </div>
+            }
+        </section>
+
+        <section class="plan-section">
+            <h2 class="plan-section-title">History</h2>
+
+            @if (History.Count == 0)
+            {
+                <p class="text-muted text-sm">Finished workouts will show up here.</p>
+            }
+
+            @foreach (var done in History)
+            {
+                <div class="session-card">
+                    <a href="@TrainingUi.SessionUrl(PlanId, done.Id)" class="session-card-body">
+                        <div class="session-card-title">
+                            <span>@done.Name</span>
+                            <span class="badge badge-success"><Icon Name="check" Size="12"/> Done</span>
+                        </div>
+                        <div class="session-card-text">
+                            @done.EndedAt!.Value.ToLocalTime().ToString("ddd, MMM d")
+                            · @TrainingUi.Duration(done.StartedAt, done.EndedAt)
+                            · @done.ExerciseNames.Count @(done.ExerciseNames.Count == 1 ? "exercise" : "exercises")
+                        </div>
+                    </a>
+                    <button type="button" class="btn btn-secondary btn-sm" disabled="@_isBusy"
+                            title="Start a new workout with these exercises and results"
+                            @onclick="() => StartFrom(done.Id)">
+                        <Icon Name="repeat" Size="14"/>
+                        <span>Repeat</span>
+                    </button>
+                </div>
+            }
+        </section>
+    }
+</div>
+
+@code {
+
+    [Parameter]
+    public Guid PlanId { get; set; }
+
+    private TrainingPlanDetailsDto? _plan;
+    private Guid _loadedPlanId;
+    private bool _isLoading = true;
+    private bool _isBusy;
+    private string? _errorMessage;
+
+    private bool _showCreateForm;
+    private string _newName = string.Empty;
+    private string? _newDescription;
+
+    private bool IsNewWorkoutValid => _newName.Trim().Length is >= 3 and <= 100;
+
+    private List<TrainingSessionDto> Sessions => _plan?.Sessions ?? [];
+
+    private List<TrainingSessionDto> Templates =>
+        Sessions.Where(s => TrainingUi.StatusOf(s) == SessionStatus.Template).OrderBy(s => s.Name).ToList();
+
+    private List<TrainingSessionDto> InProgress =>
+        Sessions.Where(s => TrainingUi.StatusOf(s) == SessionStatus.InProgress)
+            .OrderByDescending(s => s.StartedAt).ToList();
+
+    private List<TrainingSessionDto> History =>
+        Sessions.Where(s => TrainingUi.StatusOf(s) == SessionStatus.Completed)
+            .OrderByDescending(s => s.EndedAt).ToList();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedPlanId == PlanId)
+            return;
+
+        _loadedPlanId = PlanId;
+        _plan = null;
+        await LoadPlan();
+    }
+
+    private async Task LoadPlan()
+    {
+        _isLoading = true;
+        _errorMessage = null;
+
+        var response = await ApiClient.GetAsync<TrainingPlanDetailsDto>($"{TrainingUi.Api}/training-plans/{PlanId}");
+        if (response is { IsSuccess: true, Value: not null })
+            _plan = response.Value;
+        else
+            _errorMessage = response.Message ?? "Failed to load the plan.";
+
+        _isLoading = false;
+    }
+
+    private void ToggleCreateForm()
+        => _showCreateForm = !_showCreateForm;
+
+    private async Task CreateWorkout()
+    {
+        if (_isBusy || !IsNewWorkoutValid)
+            return;
+
+        _isBusy = true;
+        _errorMessage = null;
+
+        var response = await ApiClient.PostAsync<Guid>($"{TrainingUi.Api}/training-plans/{PlanId}/sessions", new
+        {
+            name = _newName.Trim(),
+            description = _newDescription?.Trim() ?? string.Empty
+        });
+
+        _isBusy = false;
+
+        if (response.IsSuccess && response.Value != Guid.Empty)
+        {
+            Navigation.NavigateTo(TrainingUi.SessionUrl(PlanId, response.Value));
+            return;
+        }
+
+        _errorMessage = response.Message ?? "Failed to create the workout.";
+    }
+
+    private async Task StartFrom(Guid sourceSessionId)
+    {
+        if (_isBusy)
+            return;
+
+        _isBusy = true;
+        _errorMessage = null;
+
+        var result = await TrainingUi.StartSessionAsync(ApiClient, PlanId, sourceSessionId);
+        _isBusy = false;
+
+        if (result.IsSuccess)
+            Navigation.NavigateTo(TrainingUi.SessionUrl(PlanId, result.Value));
+        else
+            _errorMessage = result.Message;
+    }
+
+}

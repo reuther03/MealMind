@@ -1,0 +1,259 @@
+@page "/progress"
+@using MealMind.Shared.Contracts.Dto.Nutrition
+@inject IApiClient ApiClient
+
+<PageTitle>Progress · MealMind</PageTitle>
+
+<div class="progress-page">
+    <PageHeader Title="Progress" Subtitle="Weight &amp; calories" BackHref="/"/>
+
+    <div class="toggle-group range-toggle" role="radiogroup" aria-label="Time range">
+        @foreach (var days in RangeOptions)
+        {
+            <button type="button" role="radio" class="toggle-btn @(_rangeDays == days ? "active" : null)"
+                    aria-checked="@(_rangeDays == days ? "true" : "false")"
+                    @onclick="() => SetRangeAsync(days)">
+                @days days
+            </button>
+        }
+    </div>
+
+    @* Weight *@
+    <section class="progress-card" aria-labelledby="weight-title">
+        <div class="progress-card-header">
+            <h2 id="weight-title" class="progress-card-title"><Icon Name="weight" Size="18"/> Weight</h2>
+            @if (_weights.Count > 0)
+            {
+                <div class="progress-card-figure">
+                    <strong>@_weights[^1].Weight.ToString("0.0") kg</strong>
+                    @if (_weights.Count > 1)
+                    {
+                        <span class="text-muted text-sm">
+                            @WeightStats.FormatDelta(_weights[^1].Weight - _weights[0].Weight) since @_weights[0].Date.ToString("MMM d")
+                        </span>
+                    }
+                </div>
+            }
+        </div>
+
+        @if (_weightsLoading)
+        {
+            <LoadingState/>
+        }
+        else if (_weightsError is not null)
+        {
+            <ErrorAlert Message="@_weightsError" OnRetry="LoadWeightsAsync"/>
+        }
+        else if (_weights.Count == 0)
+        {
+            <EmptyState IconName="weight" Title="No weight logged yet"
+                        Text="Log your weight on the Home screen or for any day in your daily log."/>
+        }
+        else
+        {
+            <LineChart Points="_weightPoints" From="RangeStart" To="WeightStats.Today" Unit="kg"
+                       Reference="_weightTarget" ReferenceLabel="@(_weightTarget is null ? null : $"Target {_weightTarget:0.#} kg")"
+                       AriaLabel="@($"Weight over the last {_rangeDays} days")"/>
+
+            <details class="data-table">
+                <summary>Show data</summary>
+                <table>
+                    <thead><tr><th>Date</th><th>Weight</th></tr></thead>
+                    <tbody>
+                        @foreach (var entry in Enumerable.Reverse(_weights))
+                        {
+                            <tr><td>@entry.Date.ToString("ddd, MMM d")</td><td>@entry.Weight.ToString("0.0") kg</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </details>
+        }
+    </section>
+
+    @* Weekly averages *@
+    @if (_weeks.Count > 0)
+    {
+        <section class="progress-card" aria-labelledby="weeks-title">
+            <h2 id="weeks-title" class="progress-card-title">Weekly averages <span class="text-muted text-sm">(Mon–Sun)</span></h2>
+            <div class="week-list">
+                @foreach (var week in _weeks)
+                {
+                    <div class="week-row">
+                        <div class="week-row-main">
+                            <span class="week-range">@week.Range</span>
+                            <span class="text-muted text-xs">@week.Days @(week.Days == 1 ? "weigh-in" : "weigh-ins")</span>
+                        </div>
+                        <strong class="week-avg">@week.Average.ToString("0.0") kg</strong>
+                        <span class="badge badge-muted week-delta">@WeightStats.FormatDelta(week.Delta)</span>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+
+    @* Calories, last 7 days *@
+    <section class="progress-card" aria-labelledby="calories-title">
+        <div class="progress-card-header">
+            <h2 id="calories-title" class="progress-card-title"><Icon Name="flame" Size="18"/> Calories · last 7 days</h2>
+            @if (_caloriesAverage is not null)
+            {
+                <div class="progress-card-figure">
+                    <strong>@_caloriesAverage.Value.ToString("#,0") kcal</strong>
+                    <span class="text-muted text-sm">avg · @_daysOnTarget/@_daysWithFood on target</span>
+                </div>
+            }
+        </div>
+
+        @if (_caloriesLoading)
+        {
+            <LoadingState/>
+        }
+        else if (_caloriesError is not null)
+        {
+            <ErrorAlert Message="@_caloriesError" OnRetry="LoadCaloriesAsync"/>
+        }
+        else
+        {
+            <BarChart Bars="_calorieBars" AriaLabel="Calories eaten in the last 7 days compared with the goal"/>
+            <p class="chart-note text-muted text-xs">Bars: calories eaten · line on each bar: that day's goal</p>
+
+            <details class="data-table">
+                <summary>Show data</summary>
+                <table>
+                    <thead><tr><th>Day</th><th>Eaten</th><th>Goal</th></tr></thead>
+                    <tbody>
+                        @foreach (var day in _calorieDays)
+                        {
+                            <tr>
+                                <td>@day.Date.ToString("ddd, MMM d")</td>
+                                <td>@(day.Log is null ? "–" : $"{day.Log.TotalCalories:#,0} kcal")</td>
+                                <td>@(day.Log is null ? "–" : $"{day.Log.CaloriesGoal:#,0} kcal")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </details>
+        }
+    </section>
+</div>
+
+@code {
+
+    private static readonly int[] RangeOptions = [30, 90];
+
+    private int _rangeDays = 30;
+    // Rounded back to a Monday, so the oldest weekly average covers a full Mon-Sun week.
+    private DateOnly RangeStart => WeightStats.WeekStart(WeightStats.Today.AddDays(-(_rangeDays - 1)));
+
+    private List<WeightEntryDto> _weights = [];
+    private List<ChartPoint> _weightPoints = [];
+    private List<WeekAverage> _weeks = [];
+    private decimal? _weightTarget;
+    private int _weightsRequestId;
+    private bool _weightsLoading = true;
+    private string? _weightsError;
+
+    private List<(DateOnly Date, DailyLogDto? Log)> _calorieDays = [];
+    private List<BarDatum> _calorieBars = [];
+    private decimal? _caloriesAverage;
+    private int _daysWithFood;
+    private int _daysOnTarget;
+    private bool _caloriesLoading = true;
+    private string? _caloriesError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.WhenAll(LoadWeightsAsync(), LoadTargetAsync(), LoadCaloriesAsync());
+    }
+
+    private async Task SetRangeAsync(int days)
+    {
+        if (_rangeDays == days)
+            return;
+
+        _rangeDays = days;
+        await LoadWeightsAsync();
+    }
+
+    private async Task LoadWeightsAsync()
+    {
+        var requestId = ++_weightsRequestId;
+        _weightsLoading = true;
+        _weightsError = null;
+
+        var response = await ApiClient.GetAsync<List<WeightEntryDto>>(WeightStats.WeightsUrl(RangeStart, WeightStats.Today));
+
+        // Fast 30/90 switching: only the newest request may fill the chart.
+        if (requestId != _weightsRequestId)
+            return;
+
+        if (response is { IsSuccess: true, Value: not null })
+        {
+            _weights = response.Value.OrderBy(w => w.Date).ToList();
+            _weightPoints = WeightStats.ToPoints(_weights);
+            _weeks = WeightStats.WeeklyAverages(_weights);
+        }
+        else
+        {
+            _weightsError = response.Message ?? "Failed to load weight history.";
+        }
+
+        _weightsLoading = false;
+        StateHasChanged();
+    }
+
+    // Target weight line - optional, the chart works without it.
+    private async Task LoadTargetAsync()
+    {
+        var response = await ApiClient.GetAsync<UserProfileDto>($"{IApiClient.NutritionModulePrefix}/user-profile");
+        if (response is { IsSuccess: true, Value.PersonalData: not null })
+        {
+            _weightTarget = response.Value.PersonalData.WeightTarget;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadCaloriesAsync()
+    {
+        _caloriesLoading = true;
+        _caloriesError = null;
+
+        var end = WeightStats.Today;
+        var start = end.AddDays(-6);
+        var response = await ApiClient.GetAsync<DailyLogsRangeDto>(
+            $"{IApiClient.NutritionModulePrefix}/dailylog/range?startDate={start:yyyy-MM-dd}&endDate={end:yyyy-MM-dd}");
+
+        if (response is { IsSuccess: true, Value: not null })
+        {
+            var byDate = response.Value.DailyLogs.ToDictionary(l => l.CurrentDate);
+            _calorieDays = Enumerable.Range(0, 7)
+                .Select(i => start.AddDays(i))
+                .Select(date => (date, byDate.GetValueOrDefault(date)))
+                .ToList();
+
+            _calorieBars = _calorieDays
+                .Select(d => new BarDatum(
+                    d.Date.ToString("ddd")[..2],
+                    d.Log?.TotalCalories ?? 0,
+                    d.Log?.CaloriesGoal,
+                    d.Log is null
+                        ? $"{d.Date:ddd, MMM d} · no log"
+                        : $"{d.Date:ddd, MMM d} · {d.Log.TotalCalories:#,0} / {d.Log.CaloriesGoal:#,0} kcal"))
+                .ToList();
+
+            // Days with nothing eaten are not counted - they are usually just not logged.
+            var withFood = _calorieDays.Where(d => d.Log is { TotalCalories: > 0 }).Select(d => d.Log!).ToList();
+            _daysWithFood = withFood.Count;
+            _caloriesAverage = withFood.Count == 0 ? null : Math.Round(withFood.Average(l => l.TotalCalories));
+            _daysOnTarget = withFood.Count(l => l.CaloriesGoal > 0 && Math.Abs(l.TotalCalories - l.CaloriesGoal) <= l.CaloriesGoal * 0.1m);
+        }
+        else
+        {
+            _caloriesError = response.Message ?? "Failed to load calories.";
+        }
+
+        _caloriesLoading = false;
+        StateHasChanged();
+    }
+
+}

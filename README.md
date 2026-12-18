@@ -1,6 +1,6 @@
 # MealMind
 
-A modular nutrition tracking and AI chat platform built with .NET 9, Clean Architecture, and RAG (Retrieval-Augmented Generation).
+A modular nutrition, training, and AI chat platform built with .NET 10, Clean Architecture, Blazor WebAssembly, and RAG (Retrieval-Augmented Generation).
 
 ## 📋 Overview
 
@@ -16,13 +16,16 @@ MealMind is a modular monolith that combines nutrition tracking with an AI-power
 
 ## 🏗️ Architecture
 
-The application follows **Clean Architecture** principles with **Domain-Driven Design (DDD)** and is organized into three main modules:
+The application follows **Clean Architecture** principles with **Domain-Driven Design (DDD)** and is organized into four main modules plus a shared Outbox service and Blazor WebAssembly client:
 
 ### Modules
 
-- **Identity Module**: User authentication and management
-- **Nutrition Module**: User profiles, personal data, and nutrition tracking
-- **AiChat Module**: Conversational AI with RAG-powered semantic search
+- **Identity Module**: User authentication (JWT), subscription management, and Stripe integration (Checkout, Webhooks, Billing Portal)
+- **Nutrition Module**: User profiles, personal data, daily logs, custom/favorite foods, weight history, and OpenFoodFacts integration
+- **Training Module**: Training plans, workout sessions, strength/cardio exercise tracking, session cloning and comparison, and Redis caching
+- **AiChat Module**: Conversational AI with RAG-powered semantic search and food image calorie analysis
+- **Outbox Service**: Transactional outbox for reliable cross-module integration event delivery
+- **Client (`client/MealMind.Client`)**: Blazor WebAssembly frontend covering Nutrition, Training, AiChat, and Account/Billing
 
 Each module follows a layered architecture:
 ```
@@ -35,15 +38,16 @@ Module/
 
 ## 🚀 Tech Stack
 
-### Backend Framework
-- **.NET 9** with ASP.NET Core
+### Backend & Frontend Framework
+- **.NET 10** with ASP.NET Core Minimal APIs
 - **C#** with nullable reference types
+- **Blazor WebAssembly** (`client/MealMind.Client`)
 - **Entity Framework Core** for data access
 
-### Database
+### Database & Caching
 - **PostgreSQL** with **pgvector** extension
-- Multi-module database contexts
-- EF Core migrations
+- **Redis** for caching (e.g. Training plans & exercises)
+- Multi-module database contexts and EF Core migrations
 
 ### AI & RAG
 - **Ollama** with **Qwen 3** models for local LLM inference
@@ -103,10 +107,24 @@ Module/
 - Short key points (10-30 words) summarizing main takeaways
 - Exact source document citations to prevent hallucination
 
+#### AI Limits
+Daily limits per user (UTC day), counted in PostgreSQL so parallel requests cannot exceed them:
+
+| | Free | Standard | Premium |
+|---|---|---|---|
+| Chat messages (including nutrition analysis) | 10 | 50 | 100 |
+| Meal photo analyses (including corrections) | 0 | 10 | 30 |
+| Foods created with AI | 3 | 10 | 30 |
+| Automatic food tags | 20 | 20 | 20 |
+
+- The whole application makes at most `llm:config:dailyCallsLimit` Gemini calls a day (500 by default).
+- Rate limits: AI endpoints 10 requests/min per user, sign-in 10/min per IP, sign-up 5/h per IP (HTTP 429).
+- Photos: JPEG or PNG, up to 8 MB.
+
 ## 🚀 Getting Started
 
 ### Prerequisites
-- **.NET 9 SDK** - [Download](https://dotnet.microsoft.com/download/dotnet/9.0)
+- **.NET 10 SDK** - [Download](https://dotnet.microsoft.com/download/dotnet/10.0)
 - **Docker Desktop** - [Download](https://www.docker.com/products/docker-desktop)
 - **NVIDIA GPU** (optional but recommended for faster LLM inference)
 - **NVIDIA Container Toolkit** (if using GPU)
@@ -139,17 +157,35 @@ Module/
    # Should show "100% GPU" for processor
    ```
 
-5. **Apply database migrations**
+5. **Apply database migrations** (also applied automatically on startup by `AppInitializer`)
    ```bash
-   dotnet ef database update --project src/Modules/AiChat/MealMind.Modules.AiChat.Infrastructure --startup-project src/Bootstrapper/MealMind.Bootstrapper
+   dotnet ef database update --project src/Modules/Identity/MealMind.Modules.Identity.Infrastructure --startup-project src/Bootstrapper/MealMind.Bootstrapper
    dotnet ef database update --project src/Modules/Nutrition/MealMind.Modules.Nutrition.Infrastructure --startup-project src/Bootstrapper/MealMind.Bootstrapper
+   dotnet ef database update --project src/Modules/Training/MealMind.Modules.Training.Infrastructure --startup-project src/Bootstrapper/MealMind.Bootstrapper
+   dotnet ef database update --project src/Modules/AiChat/MealMind.Modules.AiChat.Infrastructure --startup-project src/Bootstrapper/MealMind.Bootstrapper
+   dotnet ef database update --project src/Services/MealMind.Services.Outbox --startup-project src/Bootstrapper/MealMind.Bootstrapper
    ```
 
-6. **Run the application**
+6. **Run the API and Blazor client**
    ```bash
+   # API (default http://localhost:5001)
    dotnet run --project src/Bootstrapper/MealMind.Bootstrapper
+
+   # Blazor WebAssembly Client (default http://localhost:5002)
+   dotnet run --project client/MealMind.Client
    ```
-   API available at: `http://localhost:5000`
+
+7. **Run tests (TUnit)**
+   ```bash
+   dotnet run --project tests/Modules/AiChat/MealMind.Modules.AiChat.Tests.Unit
+   dotnet run --project tests/Modules/Identity/Tests/MealMind.Modules.Identity.Tests.Unit
+   dotnet run --project tests/Modules/Nutrition/Tests/MealMind.Modules.Nutrition.Tests.Unit
+   dotnet run --project tests/Modules/Training/MealMind.Modules.Training.Tests.Unit
+   dotnet run --project tests/Modules/Identity/Tests/MealMind.Modules.Identity.Tests.Integration
+   dotnet run --project tests/Modules/Nutrition/Tests/MealMind.Modules.Nutrition.Tests.Integration
+   dotnet run --project tests/Modules/AiChat/MealMind.Modules.AiChat.Tests.Integration # needs Docker running
+   ```
+   With an older Docker (API 1.43 or lower, e.g. Docker 24) set `DOCKER_API_VERSION=1.43` before the AiChat integration tests.
 
 ### Configuration
 
@@ -166,6 +202,12 @@ Edit `src/Bootstrapper/MealMind.Bootstrapper/appsettings.json`:
     "Uri": "http://localhost:11434"
   }
 }
+```
+
+Chat, photo analysis and food creation use the Gemini API (model in `llm:gemini:model`). Keep the key out of the repository:
+
+```bash
+dotnet user-secrets set "llm:gemini:apiKey" "<your key>" --project src/Bootstrapper/MealMind.Bootstrapper
 ```
 
 **For Docker deployment**, change `llm.Uri` to `http://mealmind.ollama:11434`
@@ -308,20 +350,21 @@ Content-Type: application/json
 
 ## 🚧 Future Improvements
 
-- [ ] Comprehensive test suite (unit, integration, E2E)
-- [ ] Frontend UI (React/Next.js)
-- [ ] Azure/AWS deployment guide
-- [ ] Meal planning features with AI suggestions
+- [x] Unit & integration test suites (TUnit)
+- [x] Frontend UI (Blazor WebAssembly)
+- [x] CI pipeline (GitHub Actions)
+- [ ] E2E test suite (Playwright) & AI evals
+- [ ] Production deployment setup (reverse proxy, TLS, secrets management)
+- [ ] Training ↔ AiChat integration (`TrainingSummaryService`)
 - [ ] Advanced RAG: Re-ranking, hybrid search, query expansion
-- [ ] CI/CD pipeline (GitHub Actions)
-- [ ] Docker production image optimization
-- [ ] Monitoring & logging (Seq, Application Insights)
-- [ ] Rate limiting & authentication middleware
+- [ ] Monitoring & logging (Serilog, Seq, OpenTelemetry)
+- [x] Rate limiting & daily AI limits
+- [ ] Refresh tokens
 - [ ] Document versioning and update tracking
 
 ## 📖 Learning Resources
 
-See `docs/learning/` for detailed explanations:
+See `LearningMaterials/` for detailed explanations:
 - `RAG-Chunking-Strategies.md` - Overview of chunking strategies
 - `RAG-Document-Chunking-Approaches.md` - Storage architecture comparison
 

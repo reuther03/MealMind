@@ -140,7 +140,74 @@ public class NutritionTargetTest
 
         // Act & Assert
         await Assert.That(() => userProfile.AddNutritionTarget(target2))
-            .Throws<InvalidOperationException>()
+            .Throws<DomainException>()
             .WithMessage("A nutrition target with overlapping active days already exists.");
+    }
+
+    [Test]
+    public async Task UserProfile_UpdateNutritionTargetDays_KeepingOwnDays_ShouldUpdate()
+    {
+        // Arrange
+        var (userProfile, target1, _) = CreateProfileWithTwoTargets();
+
+        // Act
+        userProfile.UpdateNutritionTargetDays(target1.Id, [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Friday]);
+
+        // Assert
+        await Assert.That(target1.ActiveDays.Select(d => d.DayOfWeek))
+            .IsEquivalentTo([DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Friday]);
+    }
+
+    [Test]
+    public async Task UserProfile_UpdateNutritionTargetDays_WithDayOfAnotherTarget_ShouldThrow()
+    {
+        // Arrange
+        var (userProfile, target1, _) = CreateProfileWithTwoTargets();
+
+        // Act & Assert
+        await Assert.That(() => userProfile.UpdateNutritionTargetDays(target1.Id, [DayOfWeek.Monday, DayOfWeek.Wednesday]))
+            .Throws<DomainException>()
+            .WithMessage("Already used by another nutrition target: Wednesday.");
+    }
+
+    [Test]
+    public async Task UserProfile_UpdateNutritionTargetDays_WithNoDays_ShouldThrow()
+    {
+        // Arrange
+        var (userProfile, target1, _) = CreateProfileWithTwoTargets();
+
+        // Act & Assert
+        await Assert.That(() => userProfile.UpdateNutritionTargetDays(target1.Id, []))
+            .Throws<DomainException>()
+            .WithMessage("A nutrition target must have at least one active day.");
+    }
+
+    [Test]
+    public async Task UserProfile_UpdateNutritionTargetDays_WithDuplicates_ShouldStoreEachDayOnce()
+    {
+        // Arrange
+        var (userProfile, target1, _) = CreateProfileWithTwoTargets();
+
+        // Act
+        userProfile.UpdateNutritionTargetDays(target1.Id, [DayOfWeek.Monday, DayOfWeek.Monday]);
+
+        // Assert
+        await Assert.That(target1.ActiveDays.Count).IsEqualTo(1);
+    }
+
+    private static (UserProfile Profile, NutritionTarget Target1, NutritionTarget Target2) CreateProfileWithTwoTargets()
+    {
+        var userProfile = UserProfile.Create(UserId.New(), "test", "test@test.com", SubscriptionTier.Free);
+
+        var target1 = NutritionTarget.CreateFromGrams(2000, 150, 200, 67, 3, UserId.New());
+        target1.AddActiveDay([DayOfWeek.Monday, DayOfWeek.Tuesday]);
+
+        var target2 = NutritionTarget.CreateFromGrams(2200, 160, 225, 72, 3, UserId.New());
+        target2.AddActiveDay([DayOfWeek.Wednesday, DayOfWeek.Thursday]);
+
+        userProfile.AddNutritionTarget(target1);
+        userProfile.AddNutritionTarget(target2);
+
+        return (userProfile, target1, target2);
     }
 }

@@ -1,4 +1,5 @@
 ﻿using MealMind.Modules.Nutrition.Domain.Food;
+using MealMind.Shared.Abstractions.Exception;
 using MealMind.Shared.Abstractions.Kernel.Primitives;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects;
 using MealMind.Shared.Abstractions.Kernel.ValueObjects.Ids;
@@ -46,4 +47,13 @@ public class Meal : Entity<MealId>
 
     public void AddFood(FoodEntry foodEntry)
         => _foods.Add(foodEntry);
+
+    public FoodEntry RemoveFood(Guid foodEntryId)
+    {
+        var foodEntry = _foods.FirstOrDefault(f => f.Id == foodEntryId)
+                        ?? throw new DomainException("Food entry not found in this meal.");
+
+        _foods.Remove(foodEntry);
+        return foodEntry;
+    }
 }

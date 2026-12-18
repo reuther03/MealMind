@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\..\..\..\src\Modules\AiChat\MealMind.Modules.AiChat.Infrastructure\MealMind.Modules.AiChat.Infrastructure.csproj" />
+      <ProjectReference Include="..\..\..\Shared\MealMind.Shared.Tests\MealMind.Shared.Tests.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    </ItemGroup>
+
+</Project>
