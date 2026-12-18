@@ -69,11 +69,8 @@ public record AnalyzeNutritionCommand(
             var userInputEmbeddings = await _embeddingService.GenerateQueryEmbeddingAsync(request.Prompt, cancellationToken);
             var relevantDocuments = await _documentRepository.GetRelevantDocumentsAsync(userInputEmbeddings.ToArray(), cancellationToken: cancellationToken);
 
-            if (!relevantDocuments.Any())
-                return Result<StructuredResponse>.BadRequest("No relevant documents found.");
-
-            var documentsText = string.Join("\n\n",
-                relevantDocuments.Select(x => $"Content: {x.Content}"));
+            var documentsText = relevantDocuments.Count != 0 ? string.Join("\n\n",
+                relevantDocuments.Select(x => $"Content: {x.Content}")) : null;
 
             var aiResult = await _aiUsageLimiter.ExecuteAsync(aiUser.Id, aiUser.Tier, AiUsageKind.Chat,
                 () => _responseManager.GenerateStructuredResponseWithNutritionSummaryAsync(

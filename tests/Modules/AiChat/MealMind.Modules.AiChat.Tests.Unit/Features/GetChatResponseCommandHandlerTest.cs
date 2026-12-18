@@ -99,16 +99,21 @@ public class GetChatResponseCommandHandlerTest
     }
 
     [Test]
-    public async Task Handle_WhenNoRelevantDocuments_ShouldNotTakePlaceInDailyLimit()
+    public async Task Handle_WhenNoRelevantDocuments_ShouldUseGeneralKnowledgeAndCountOneCall()
     {
         SetupDocuments();
+        var command = _command;
+        _aiChatServiceMock
+            .Setup(x => x.GenerateStructuredResponseAsync(command.Prompt, null, It.IsAny<List<ChatMessageContent>>(),
+                _aiUser.ResponseTokensLimit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StructuredResponse { Title = "Źródła białka" });
 
-        var result = await _handler.Handle(_command, CancellationToken.None);
+        var result = await _handler.Handle(command, CancellationToken.None);
 
-        await Assert.That(result.StatusCode).IsEqualTo(400);
-        await Assert.That(result.Message).IsEqualTo("No relevant documents found.");
-        await Assert.That(_aiUsageLimiter.Calls).IsEmpty();
-        await AssertNothingSavedAsync();
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.Value!.Title).IsEqualTo("Źródła białka");
+        await Assert.That(_aiUsageLimiter.Calls).IsEquivalentTo([(_aiUser.Id, _aiUser.Tier, AiUsageKind.Chat)]);
+        _unitOfWorkMock.Verify(x => x.CommitAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private void SetupDocuments(params RagDocument[] documents)

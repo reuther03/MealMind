@@ -19,6 +19,11 @@ public class AiChatService : IAiChatService
     private readonly IChatCompletionService _chatCompletionService;
     private readonly JsonSerializerOptions _jsonSerializerOptions;
     private const int BaseTokens = 400;
+    private static readonly JsonSerializerOptions ChatInputOptions = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
 
     public AiChatService(IChatCompletionService chatCompletionService)
     {
@@ -30,46 +35,28 @@ public class AiChatService : IAiChatService
         };
     }
 
-    //mayby make it T GenerateStructuredResponseAsync<T>
-    public async Task<StructuredResponse> GenerateStructuredResponseAsync(string userPrompt, string documentsText,
-        List<ChatMessageContent> chatMessages, int responseTokensLimit,
-        CancellationToken cancellationToken = default)
-    {
-        var systemPrompt = PromptTemplate.ConversationPrompt(userPrompt, documentsText, responseTokensLimit);
+    public Task<StructuredResponse> GenerateStructuredResponseAsync(string userPrompt, string? documentsText,
+        List<ChatMessageContent> chatMessages, int responseTokensLimit, CancellationToken cancellationToken = default)
+        => GenerateChatResponseAsync(userPrompt, documentsText, null, chatMessages, responseTokensLimit, cancellationToken);
 
-        var systemMessage = new ChatMessageContent(AuthorRole.System, systemPrompt);
-        chatMessages.Add(systemMessage);
-
-        var userMessage = new ChatMessageContent(AuthorRole.User, userPrompt);
-        chatMessages.Add(userMessage);
-
-        var chatHistory = new ChatHistory(chatMessages);
-
-        var response = await _chatCompletionService.GetChatMessageContentsAsync(chatHistory, new GeminiPromptExecutionSettings
-        {
-            MaxTokens = BaseTokens + responseTokensLimit,
-            ResponseMimeType = "application/json"
-        }, cancellationToken: cancellationToken);
-
-        return ParseResponse<StructuredResponse>(response);
-    }
-
-    public async Task<StructuredResponse> GenerateStructuredResponseWithNutritionSummaryAsync(
-        string userPrompt,
-        string documentsText,
-        string nutritionSummary,
-        List<ChatMessageContent> chatMessages,
+    public Task<StructuredResponse> GenerateStructuredResponseWithNutritionSummaryAsync(
+        string userPrompt, string? documentsText, string nutritionSummary, List<ChatMessageContent> chatMessages,
         int responseTokensLimit, CancellationToken cancellationToken = default)
+        => GenerateChatResponseAsync(userPrompt, documentsText, nutritionSummary, chatMessages, responseTokensLimit, cancellationToken);
+
+    private async Task<StructuredResponse> GenerateChatResponseAsync(string userPrompt, string? documentsText,
+        string? nutritionSummary, List<ChatMessageContent> chatMessages, int responseTokensLimit, CancellationToken cancellationToken)
     {
-        var systemPrompt = PromptTemplate.ConversationPromptWithNutritionSummary(userPrompt, documentsText, nutritionSummary, responseTokensLimit);
-
-        var systemMessage = new ChatMessageContent(AuthorRole.System, systemPrompt);
-        chatMessages.Add(systemMessage);
-
-        var userMessage = new ChatMessageContent(AuthorRole.User, userPrompt);
-        chatMessages.Add(userMessage);
-
-        var chatHistory = new ChatHistory(chatMessages);
+        var references = string.IsNullOrWhiteSpace(documentsText) ? null : documentsText;
+        var systemPrompt = PromptTemplate.ConversationPrompt(references is not null, nutritionSummary is not null, responseTokensLimit);
+        var chatHistory = new ChatHistory(systemPrompt);
+        chatHistory.AddRange(chatMessages);
+        chatHistory.AddUserMessage(JsonSerializer.Serialize(new
+        {
+            question = userPrompt,
+            references,
+            nutritionReport = nutritionSummary
+        }, ChatInputOptions));
 
         var response = await _chatCompletionService.GetChatMessageContentsAsync(chatHistory, new GeminiPromptExecutionSettings
         {

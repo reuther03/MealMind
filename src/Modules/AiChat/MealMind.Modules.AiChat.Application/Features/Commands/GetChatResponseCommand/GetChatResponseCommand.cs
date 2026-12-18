@@ -65,11 +65,8 @@ public record GetChatResponseCommand(
             var userInputEmbeddings = await _embeddingService.GenerateQueryEmbeddingAsync(request.Prompt, cancellationToken);
             var relevantDocuments = await _documentRepository.GetRelevantDocumentsAsync(userInputEmbeddings.ToArray(), cancellationToken: cancellationToken);
 
-            if (!relevantDocuments.Any())
-                return Result<StructuredResponse>.BadRequest("No relevant documents found.");
-
-            var documentsText = string.Join("\n\n",
-                relevantDocuments.Select(x => $"Content: {x.Content}"));
+            var documentsText = relevantDocuments.Count != 0 ? string.Join("\n\n",
+                relevantDocuments.Select(x => $"Content: {x.Content}")) : null;
 
             // think about reasoning of response for example free vs paid user free have low all the time and paid can choose
             var aiResult = await _aiUsageLimiter.ExecuteAsync(aiUser.Id, aiUser.Tier, AiUsageKind.Chat,

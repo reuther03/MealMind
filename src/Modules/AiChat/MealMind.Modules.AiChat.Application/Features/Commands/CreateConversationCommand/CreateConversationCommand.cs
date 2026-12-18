@@ -62,11 +62,7 @@ public record CreateConversationCommand(string Prompt) : ICommand<StructuredResp
 
             var conversation = Conversation.Create(aiUser.Id);
 
-            const string systemInstruction =
-                """
-                Your are a helpful assistant that helps users to plan their meals and nutrition. Provide recipes, nutritional information,
-                and meal suggestions based on user preferences and dietary needs.
-                """;
+            const string systemInstruction = "You are MealMind's nutrition and fitness assistant.";
 
             var aiChatSystemMessage = AiChatMessage.Create(conversation.Id, AiChatRole.System, systemInstruction, Guid.Empty);
             conversation.AddMessage(aiChatSystemMessage);
@@ -77,11 +73,8 @@ public record CreateConversationCommand(string Prompt) : ICommand<StructuredResp
             var userInputEmbeddings = await _embeddingService.GenerateQueryEmbeddingAsync(command.Prompt, cancellationToken);
             var relevantDocuments = await _documentRepository.GetRelevantDocumentsAsync(userInputEmbeddings.ToArray(), maxDistance: _configOptions.Value.MaxDistance, cancellationToken: cancellationToken);
 
-            if (!relevantDocuments.Any())
-                return Result<StructuredResponse>.BadRequest("No relevant documents found.");
-
-            var documentsText = string.Join("\n\n",
-                relevantDocuments.Select(x => $"Content: {x.Content}"));
+            var documentsText = relevantDocuments.Count != 0 ? string.Join("\n\n",
+                relevantDocuments.Select(x => $"Content: {x.Content}")) : null;
 
             var aiChatUserMessage = AiChatMessage.Create(conversation.Id, AiChatRole.User, command.Prompt, aiChatSystemMessage.Id);
 

@@ -168,7 +168,7 @@ public class AnalyzeNutritionCommandHandlerTest
     }
 
     [Test]
-    public async Task Handle_WhenNoRelevantDocumentsFound_ShouldReturnBadRequest()
+    public async Task Handle_WhenNoRelevantDocuments_ShouldStillAnalyzeReport()
     {
         var userId = UserId.New();
         var aiUser = AiChatUser.Create(userId);
@@ -192,14 +192,19 @@ public class AnalyzeNutritionCommandHandlerTest
             .Setup(x => x.GetRelevantDocumentsAsync(It.IsAny<IEnumerable<float>>(), It.IsAny<int>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<RagDocument>());
 
-        var command = new AnalyzeNutritionCommand(conversation.Id, "Hi");
+        var command = new AnalyzeNutritionCommand(conversation.Id, "Analyze my nutrition");
+        _aiChatServiceMock
+            .Setup(x => x.GenerateStructuredResponseWithNutritionSummaryAsync(command.Prompt, null, "summary",
+                It.IsAny<List<ChatMessageContent>>(), aiUser.ResponseTokensLimit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StructuredResponse { Title = "Raport" });
+        _unitOfWorkMock.Setup(x => x.CommitAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Result.Ok());
 
         var result = await _handler.Handle(command, CancellationToken.None);
 
-        await Assert.That(result.IsSuccess).IsFalse();
-        await Assert.That(result.StatusCode).IsEqualTo(400);
-        await Assert.That(result.Message).IsEqualTo("No relevant documents found.");
-        _unitOfWorkMock.Verify(x => x.CommitAsync(It.IsAny<CancellationToken>()), Times.Never);
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.Value!.Title).IsEqualTo("Raport");
+        await Assert.That(_aiUsageLimiter.Calls).IsEquivalentTo([(aiUser.Id, aiUser.Tier, AiUsageKind.Chat)]);
+        _unitOfWorkMock.Verify(x => x.CommitAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Test]
